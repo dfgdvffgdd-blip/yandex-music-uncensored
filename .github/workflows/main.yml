@@ -28,6 +28,11 @@ jobs:
       - name: Build APK
         run: gradle :app:assembleDebug
 
+      - name: Print APK SHA256 certificate fingerprint
+        run: |
+          BUILD_TOOLS=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
