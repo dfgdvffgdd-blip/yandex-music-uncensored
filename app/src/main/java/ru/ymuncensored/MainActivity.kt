@@ -156,7 +156,21 @@ class MainActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { embeddedSource = "SoundCloud" }) { Text("SoundCloud") }
                                 TextButton(onClick = { embeddedQuery = "" }) { Text("Закрыть") }
                             }
-                            Text("Поиск: $embeddedQuery · $embeddedSource", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Text("Очередь: ${queueIndex + 1} / ${tracks.size} · ${tracks.getOrNull(queueIndex)?.title.orEmpty()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = queueIndex > 0, onClick = {
+                                    queueIndex -= 1
+                                    embeddedQuery = "${tracks[queueIndex].title} ${tracks[queueIndex].artists}"
+                                    playerVideoId = savedVideoIds[queueIndex].orEmpty()
+                                    embeddedSource = "YouTube"
+                                }, modifier = Modifier.weight(1f)) { Text("Предыдущий") }
+                                OutlinedButton(enabled = queueIndex < tracks.lastIndex, onClick = {
+                                    queueIndex += 1
+                                    embeddedQuery = "${tracks[queueIndex].title} ${tracks[queueIndex].artists}"
+                                    playerVideoId = savedVideoIds[queueIndex].orEmpty()
+                                    embeddedSource = "YouTube"
+                                }, modifier = Modifier.weight(1f)) { Text("Следующий") }
+                            }
                             key(embeddedSource, embeddedQuery, playerVideoId) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxWidth().height(440.dp),
