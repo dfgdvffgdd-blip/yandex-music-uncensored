@@ -31,3 +31,15 @@ Android-приложение для загрузки лайков Яндекс �
 ## Сборка
 
 GitHub Actions собирает debug APK при каждом push в `main` и публикует его как artifact.
+
+
+## Version 0.11.0 hardening
+
+The Android CI build applies a checked source-hardening patch before compilation:
+- Ignore duplicate SoundCloud finish callbacks to prevent skipping queue entries.
+- Accept only canonical HTTPS SoundCloud track permalinks in top-level navigation.
+- Reuse one stable device ID for OAuth device authorization.
+- Respect the OAuth `slow_down` response by increasing the polling interval.
+- Clear stale player and match state when signing out or starting a new login.
+
+The patch script aborts the build if an expected source block is missing or ambiguous.
