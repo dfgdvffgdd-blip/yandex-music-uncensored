@@ -46,6 +46,8 @@ data class MusicTrack(val id: String, val title: String, val artists: String, va
 data class TrackMatch(val original: MusicTrack, val replacement: MusicTrack?)
 data class DeviceLogin(val deviceCode: String, val userCode: String, val verificationUrl: String, val interval: Int, val expiresIn: Int)
 
+private class OAuthSlowDownException : Exception()
+
 class MainActivity : ComponentActivity() {
     private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
 
@@ -111,17 +113,27 @@ class MainActivity : ComponentActivity() {
                                     login = null
                                     tracks = emptyList()
                                     matches = emptyList()
+                                    embeddedQuery = ""
+                                    selectedSoundCloudUrl = ""
+                                    queueIndex = 0
+                                    getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
                                     token = ""
-                                    status = "Запрашиваю код авторизации у Яндекса…"
+                                    status = "Запрашиваю код авторизации у Яндекса…" 
                                     try {
                                         val code = withContext(Dispatchers.IO) { requestDeviceCode() }
                                         login = code
                                         status = "Открой страницу Яндекса, введи код ниже и подтверди доступ. После подтверждения приложение продолжит автоматически."
                                         val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
                                         var received: String? = null
+                                        var pollingInterval = code.interval.coerceAtLeast(5)
                                         while (System.currentTimeMillis() < deadline && received == null) {
-                                            delay(code.interval.coerceAtLeast(5) * 1000L)
-                                            received = withContext(Dispatchers.IO) { pollDeviceToken(code.deviceCode) }
+                                            delay(pollingInterval * 1000L)
+                                            received = try {
+                                                withContext(Dispatchers.IO) { pollDeviceToken(code.deviceCode) }
+                                            } catch (_: OAuthSlowDownException) {
+                                                pollingInterval += 5
+                                                null
+                                            }
                                         }
                                         val finalToken = received ?: throw IllegalStateException("Время действия кода истекло. Нажми «Подключить» и попробуй ещё раз.")
                                         token = finalToken
@@ -168,6 +180,10 @@ class MainActivity : ComponentActivity() {
                                 getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
                                 login = null
                                 tracks = emptyList()
+                                matches = emptyList()
+                                embeddedQuery = ""
+                                selectedSoundCloudUrl = ""
+                                queueIndex = 0
                                 status = "Отключено."
                             }, modifier = Modifier.fillMaxWidth()) { Text("Отключить аккаунт") }
                         }
@@ -216,6 +232,23 @@ class MainActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Закрыть плеер") }
+                            if (selectedSoundCloudUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        tracks.getOrNull(queueIndex)?.let { current ->
+                                            val updated = savedSoundCloudUrls - current.id
+                                            savedSoundCloudUrls = updated
+                                            getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).edit()
+                                                .putString("selected_tracks", JSONObject(updated).toString()).apply()
+                                        }
+                                        selectedSoundCloudUrl = ""
+                                        val current = tracks.getOrNull(queueIndex)
+                                        embeddedQuery = current?.let { "${it.title} ${it.artists}" }.orEmpty()
+                                        status = "Ищу другую версию. Выбери подходящий трек в результатах."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Найти другую версию") }
+                            }
                             key(embeddedQuery, selectedSoundCloudUrl) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxWidth().height(260.dp),
@@ -229,7 +262,10 @@ class MainActivity : ComponentActivity() {
                                             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                             webChromeClient = WebChromeClient()
                                             addJavascriptInterface(object {
+                                                private var finishHandled = false
+
                                                 @JavascriptInterface fun onSoundCloudReady() {
+                                                    finishHandled = false
                                                     scope.launch { status = "Плеер SoundCloud готов к воспроизведению." }
                                                 }
                                                 @JavascriptInterface fun onSoundCloudPlay() {
@@ -242,11 +278,7 @@ class MainActivity : ComponentActivity() {
                                                     scope.launch { status = "SoundCloud не смог загрузить трек: $message" }
                                                 }
                                                 @JavascriptInterface fun onSoundCloudSelected(url: String) {
-                                                    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
-                                                    val host = uri.host.orEmpty()
-                                                    val parts = uri.path.orEmpty().trim('/').split('/')
-                                                    if (host !in setOf("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com") || parts.size != 2) return
-                                                    val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
+                                                    val trackUrl = normalizedSoundCloudTrackUrl(url) ?: return
                                                     scope.launch {
                                                         selectedSoundCloudUrl = trackUrl
                                                         tracks.getOrNull(queueIndex)?.let { current ->
@@ -259,6 +291,8 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 @JavascriptInterface fun onSoundCloudEnded() {
+                                                    if (finishHandled) return
+                                                    finishHandled = true
                                                     scope.launch {
                                                         if (queueIndex < tracks.lastIndex) {
                                                             queueIndex += 1
@@ -301,14 +335,9 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                                    val uri = request.url
-                                                    val host = uri.host.orEmpty()
-                                                    val path = uri.path.orEmpty()
-                                                    val pathParts = path.trim('/').split('/').filter { it.isNotBlank() }
-                                                    val isSoundCloudTrack = (host == "soundcloud.com" || host == "www.soundcloud.com" || host == "m.soundcloud.com") &&
-                                                        pathParts.size == 2 && pathParts[0] != "search"
-                                                    if (isSoundCloudTrack) {
-                                                        val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
+                                                    if (!request.isForMainFrame) return false
+                                                    val trackUrl = normalizedSoundCloudTrackUrl(request.url.toString())
+                                                    if (trackUrl != null) {
                                                         selectedSoundCloudUrl = trackUrl
                                                         tracks.getOrNull(queueIndex)?.let { current ->
                                                             val updated = savedSoundCloudUrls + (current.id to trackUrl)
@@ -428,10 +457,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun stableDeviceId(): String {
+        val preferences = getSharedPreferences("krylov_auth", MODE_PRIVATE)
+        val existing = preferences.getString("device_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        preferences.edit().putString("device_id", created).apply()
+        return created
+    }
+
+    private fun normalizedSoundCloudTrackUrl(rawUrl: String): String? {
+        return runCatching {
+            val uri = Uri.parse(rawUrl)
+            val host = uri.host?.lowercase().orEmpty()
+            val parts = uri.pathSegments.filter { it.isNotBlank() }
+            if (uri.scheme != "https" ||
+                host !in setOf("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com") ||
+                uri.userInfo != null ||
+                (uri.port != -1 && uri.port != 443) ||
+                parts.size != 2 ||
+                parts[0].equals("search", ignoreCase = true)
+            ) return@runCatching null
+            uri.buildUpon()
+                .scheme("https")
+                .encodedAuthority("soundcloud.com")
+                .clearQuery()
+                .fragment(null)
+                .build()
+                .toString()
+        }.getOrNull()
+    }
+
     private fun requestDeviceCode(): DeviceLogin {
         val body = FormBody.Builder()
             .add("client_id", MUSIC_CLIENT_ID)
-            .add("device_id", UUID.randomUUID().toString())
+            .add("device_id", stableDeviceId())
             .add("device_name", "YandexMusicUncensored Android")
             .build()
         val request = Request.Builder().url("$OAUTH_BASE/device/code").post(body).build()
@@ -470,7 +530,7 @@ class MainActivity : ComponentActivity() {
             }
             val error = json?.optString("error").orEmpty()
             if (error == "authorization_pending") return null
-            if (error == "slow_down") return null
+            if (error == "slow_down") throw OAuthSlowDownException()
             val description = json?.optString("error_description").orEmpty()
             if (description.isNotBlank()) throw IllegalStateException("Авторизация Яндекса: $description ($error)")
             if (!response.isSuccessful) throw IllegalStateException("Ошибка OAuth HTTP ${response.code}: $raw")
