@@ -202,4 +202,4 @@ replace_once(
 )
 
 path.write_text(source, encoding="utf-8")
-print("Applied 9 source hardening patches.")
+print("Applied 11 source hardening patches.")
