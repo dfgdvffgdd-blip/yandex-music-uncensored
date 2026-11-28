@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 var status by remember { mutableStateOf("Подключи Яндекс Музыку через безопасное подтверждение на сайте Яндекса.") }
                 var busy by remember { mutableStateOf(false) }
                 var login by remember { mutableStateOf<DeviceLogin?>(null) }
-                var token by remember { mutableStateOf("") }
+                var token by remember { mutableStateOf(getSharedPreferences("krylov_auth", MODE_PRIVATE).getString("access_token", "").orEmpty()) }
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
                 var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
                 var matching by remember { mutableStateOf(false) }
@@ -66,6 +66,25 @@ class MainActivity : ComponentActivity() {
                 var queueIndex by remember { mutableIntStateOf(0) }
                 var playerVideoId by remember { mutableStateOf("") }
                 var savedVideoIds by remember { mutableStateOf(mapOf<Int, String>()) }
+
+                // Restore the Yandex session after the app process is recreated.
+                LaunchedEffect(Unit) {
+                    if (token.isNotBlank()) {
+                        busy = true
+                        status = "Восстанавливаю подключение к Яндекс Музыке…"
+                        try {
+                            val result = withContext(Dispatchers.IO) { loadLiked(token) }
+                            tracks = result.first
+                            status = if (tracks.isEmpty()) result.second ?: "Профиль подключён, лайки не найдены." else "Профиль восстановлен. Загружено треков: ${tracks.size}"
+                        } catch (e: Exception) {
+                            status = "Не удалось восстановить сессию: ${e.message ?: "токен мог истечь"}. Подключи Яндекс заново."
+                            getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
+                            token = ""
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
 
                 fun openVerificationPage() {
                     val url = login?.verificationUrl ?: "https://oauth.yandex.ru/device"
@@ -102,6 +121,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                         val finalToken = received ?: throw IllegalStateException("Время действия кода истекло. Нажми «Подключить» и попробуй ещё раз.")
                                         token = finalToken
+                                        getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().putString("access_token", finalToken).apply()
                                         login = null
                                         status = "Токен получен. Проверяю доступ к аккаунту и загружаю лайки…"
                                         val result = withContext(Dispatchers.IO) { loadLiked(finalToken) }
@@ -141,6 +161,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = {
                                 token = ""
+                                getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
                                 login = null
                                 tracks = emptyList()
                                 status = "Отключено."
