@@ -12,8 +12,8 @@ android {
         applicationId = "ru.ymuncensored"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.11.1"
+        versionCode = 13
+        versionName = "0.11.2"
     }
 
     buildFeatures { compose = true }
