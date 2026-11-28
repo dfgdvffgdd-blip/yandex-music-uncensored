@@ -70,6 +70,11 @@ class MainActivity : ComponentActivity() {
                     when (result) {
                         is YandexAuthResult.Success -> {
                             val newToken = result.token.value
+                            tracks = emptyList()
+                            matches = emptyList()
+                            embeddedQuery = ""
+                            selectedSoundCloudUrl = ""
+                            queueIndex = 0
                             token = newToken
                             secureAuthPreferences().edit().putString("access_token", newToken).apply()
                             scope.launch {
@@ -126,13 +131,6 @@ class MainActivity : ComponentActivity() {
                         Button(
                             enabled = !busy,
                             onClick = {
-                                tracks = emptyList()
-                                matches = emptyList()
-                                embeddedQuery = ""
-                                selectedSoundCloudUrl = ""
-                                queueIndex = 0
-                                secureAuthPreferences().edit().remove("access_token").apply()
-                                token = ""
                                 busy = true
                                 status = "Открываю безопасную авторизацию Яндекса…"
                                 authLauncher.launch(YandexAuthLoginOptions())
