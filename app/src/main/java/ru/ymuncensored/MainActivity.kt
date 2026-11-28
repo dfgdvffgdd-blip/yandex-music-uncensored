@@ -174,6 +174,20 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(16.dp))
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        if (tracks.isNotEmpty() && embeddedQuery.isBlank() && selectedSoundCloudUrl.isBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                enabled = !busy && !matching,
+                                onClick = {
+                                    queueIndex = 0
+                                    val firstTrack = tracks.first()
+                                    embeddedQuery = "\${firstTrack.title} \${firstTrack.artists}"
+                                    selectedSoundCloudUrl = savedSoundCloudUrls[firstTrack.id].orEmpty()
+                                    status = if (selectedSoundCloudUrl.isBlank()) "Ищу первую песню в SoundCloud. Выбери подходящую версию в результатах." else "Загружаю сохранённую первую песню…"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Слушать лайки по порядку") }
+                        }
                         if (embeddedQuery.isNotBlank() || selectedSoundCloudUrl.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
                             Text("SOUNDCLOUD · ВСТРОЕННОЕ ВОСПРОИЗВЕДЕНИЕ", color = Color(0xFFFFCC00), style = MaterialTheme.typography.labelSmall)
@@ -195,7 +209,7 @@ class MainActivity : ComponentActivity() {
                             }
                             key(embeddedQuery, selectedSoundCloudUrl) {
                                 AndroidView(
-                                    modifier = Modifier.fillMaxWidth().height(360.dp),
+                                    modifier = Modifier.fillMaxWidth().height(260.dp),
                                     factory = { context ->
                                         WebView(context).apply {
                                             settings.javaScriptEnabled = true
@@ -280,8 +294,9 @@ class MainActivity : ComponentActivity() {
                                                     val uri = request.url
                                                     val host = uri.host.orEmpty()
                                                     val path = uri.path.orEmpty()
+                                                    val pathParts = path.trim('/').split('/').filter { it.isNotBlank() }
                                                     val isSoundCloudTrack = (host == "soundcloud.com" || host == "www.soundcloud.com" || host == "m.soundcloud.com") &&
-                                                        !path.startsWith("/search") && path.trim('/').split('/').size >= 2
+                                                        pathParts.size == 2 && pathParts[0] != "search"
                                                     if (isSoundCloudTrack) {
                                                         val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
                                                         selectedSoundCloudUrl = trackUrl
