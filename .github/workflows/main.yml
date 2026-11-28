@@ -29,6 +29,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Verify no OAuth client secret is embedded
+        run: |
+          if grep -R -n -E 'MUSIC_CLIENT_SECRET|client_secret' app/src/main app/build.gradle.kts; then
+            echo "OAuth client secrets must never be embedded in the Android app."
+            exit 1
+          fi
+
       - name: Build APK
         run: gradle :app:assembleDebug
 
