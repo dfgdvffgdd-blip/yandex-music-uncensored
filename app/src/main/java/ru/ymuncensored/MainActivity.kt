@@ -1,10 +1,6 @@
 package ru.ymuncensored
 
 import android.content.Intent
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
@@ -14,6 +10,7 @@ import android.webkit.WebViewClient
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,27 +23,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.net.SocketTimeoutException
-import java.util.UUID
 import java.util.concurrent.TimeUnit
-
-private const val MUSIC_CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"
-private const val MUSIC_CLIENT_SECRET = "53bc75238f0c4d08a118e51fe9203300"
-private const val OAUTH_BASE = "https://oauth.yandex.ru"
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthResult
+import com.yandex.authsdk.YandexAuthSdk
 
 data class MusicTrack(val id: String, val title: String, val artists: String, val available: Boolean = true)
 data class TrackMatch(val original: MusicTrack, val replacement: MusicTrack?)
-data class DeviceLogin(val deviceCode: String, val userCode: String, val verificationUrl: String, val interval: Int, val expiresIn: Int)
-
-private class OAuthSlowDownException : Exception()
 
 class MainActivity : ComponentActivity() {
     private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
@@ -58,8 +50,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var status by remember { mutableStateOf("Подключи Яндекс Музыку через безопасное подтверждение на сайте Яндекса.") }
                 var busy by remember { mutableStateOf(false) }
-                var login by remember { mutableStateOf<DeviceLogin?>(null) }
-                var token by remember { mutableStateOf(getSharedPreferences("krylov_auth", MODE_PRIVATE).getString("access_token", "").orEmpty()) }
+                var token by remember { mutableStateOf(readStoredToken()) }
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
                 var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
                 var matching by remember { mutableStateOf(false) }
@@ -73,6 +64,37 @@ class MainActivity : ComponentActivity() {
                     }.getOrDefault(emptyMap()))
                 }
 
+                val yandexAuthSdk = remember { YandexAuthSdk.create(YandexAuthOptions(this@MainActivity)) }
+                val authLauncher = rememberLauncherForActivityResult(contract = yandexAuthSdk.contract) { result ->
+                    when (result) {
+                        is YandexAuthResult.Success -> {
+                            val newToken = result.token
+                            token = newToken
+                            secureAuthPreferences().edit().putString("access_token", newToken).apply()
+                            scope.launch {
+                                status = "Авторизация подтверждена. Загружаю лайки…"
+                                try {
+                                    val loaded = withContext(Dispatchers.IO) { loadLiked(newToken) }
+                                    tracks = loaded.first
+                                    status = if (tracks.isEmpty()) loaded.second ?: "Лайки не найдены." else "Подключено. Загружено треков: ${tracks.size}"
+                                } catch (e: Exception) {
+                                    status = e.message ?: "Не удалось загрузить лайки."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                        is YandexAuthResult.Failure -> {
+                            status = "Ошибка авторизации Яндекса: ${result.exception.message ?: "неизвестная ошибка"}"
+                            busy = false
+                        }
+                        YandexAuthResult.Cancelled -> {
+                            status = "Вход отменён."
+                            busy = false
+                        }
+                    }
+                }
+
                 // Restore the Yandex session after the app process is recreated.
                 LaunchedEffect(Unit) {
                     if (token.isNotBlank()) {
@@ -84,17 +106,12 @@ class MainActivity : ComponentActivity() {
                             status = if (tracks.isEmpty()) result.second ?: "Профиль подключён, лайки не найдены." else "Профиль восстановлен. Загружено треков: ${tracks.size}"
                         } catch (e: Exception) {
                             status = "Не удалось восстановить сессию: ${e.message ?: "токен мог истечь"}. Подключи Яндекс заново."
-                            getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
+                            secureAuthPreferences().edit().remove("access_token").apply()
                             token = ""
                         } finally {
                             busy = false
                         }
                     }
-                }
-
-                fun openVerificationPage() {
-                    val url = login?.verificationUrl ?: "https://oauth.yandex.ru/device"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }
 
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF101010)) {
@@ -108,76 +125,25 @@ class MainActivity : ComponentActivity() {
                         Button(
                             enabled = !busy,
                             onClick = {
-                                scope.launch {
-                                    busy = true
-                                    login = null
-                                    tracks = emptyList()
-                                    matches = emptyList()
-                                    embeddedQuery = ""
-                                    selectedSoundCloudUrl = ""
-                                    queueIndex = 0
-                                    getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
-                                    token = ""
-                                    status = "Запрашиваю код авторизации у Яндекса…" 
-                                    try {
-                                        val code = withContext(Dispatchers.IO) { requestDeviceCode() }
-                                        login = code
-                                        status = "Открой страницу Яндекса, введи код ниже и подтверди доступ. После подтверждения приложение продолжит автоматически."
-                                        val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
-                                        var received: String? = null
-                                        var pollingInterval = code.interval.coerceAtLeast(5)
-                                        while (System.currentTimeMillis() < deadline && received == null) {
-                                            delay(pollingInterval * 1000L)
-                                            received = try {
-                                                withContext(Dispatchers.IO) { pollDeviceToken(code.deviceCode) }
-                                            } catch (_: OAuthSlowDownException) {
-                                                pollingInterval += 5
-                                                null
-                                            }
-                                        }
-                                        val finalToken = received ?: throw IllegalStateException("Время действия кода истекло. Нажми «Подключить» и попробуй ещё раз.")
-                                        token = finalToken
-                                        getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().putString("access_token", finalToken).apply()
-                                        login = null
-                                        status = "Токен получен. Проверяю доступ к аккаунту и загружаю лайки…"
-                                        val result = withContext(Dispatchers.IO) { loadLiked(finalToken) }
-                                        tracks = result.first
-                                        status = if (tracks.isEmpty()) result.second ?: "Лайки не найдены." else "Подключено. Загружено треков: ${tracks.size}"
-                                    } catch (e: Exception) {
-                                        status = e.message ?: "Не удалось подключиться к Яндекс Музыке."
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
+                                tracks = emptyList()
+                                matches = emptyList()
+                                embeddedQuery = ""
+                                selectedSoundCloudUrl = ""
+                                queueIndex = 0
+                                secureAuthPreferences().edit().remove("access_token").apply()
+                                token = ""
+                                busy = true
+                                status = "Открываю безопасную авторизацию Яндекса…"
+                                authLauncher.launch(YandexAuthLoginOptions())
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (busy) "Ожидаю подтверждения…" else "Подключить Яндекс Музыку") }
-
-                        login?.let { code ->
-                            Spacer(Modifier.height(18.dp))
-                            Text("Код подтверждения", color = Color.LightGray)
-                            Text(code.userCode, style = MaterialTheme.typography.headlineLarge, color = Color(0xFFFFCC00))
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Код Яндекса", code.userCode))
-                                    Toast.makeText(this@MainActivity, "Код скопирован", Toast.LENGTH_SHORT).show()
-                                }, modifier = Modifier.weight(1f)) {
-                                    Text("Скопировать код")
-                                }
-                                OutlinedButton(onClick = { openVerificationPage() }, modifier = Modifier.weight(1f)) {
-                                    Text("Открыть Яндекс")
-                                }
-                            }
-                            Text("Введи скопированный код на странице Яндекса и подтверди доступ. Код действует ограниченное время и предназначен только для этого входа.", color = Color.LightGray)
-                        }
+                        ) { Text(if (busy) "Подключение…" else "Подключить Яндекс Музыку") }
 
                         if (token.isNotBlank()) {
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = {
                                 token = ""
-                                getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
+                                secureAuthPreferences().edit().remove("access_token").apply()
                                 login = null
                                 tracks = emptyList()
                                 matches = emptyList()
@@ -457,13 +423,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun stableDeviceId(): String {
-        val preferences = getSharedPreferences("krylov_auth", MODE_PRIVATE)
-        val existing = preferences.getString("device_id", null)
-        if (!existing.isNullOrBlank()) return existing
-        val created = UUID.randomUUID().toString()
-        preferences.edit().putString("device_id", created).apply()
-        return created
+    private fun secureAuthPreferences() = EncryptedSharedPreferences.create(
+        this,
+        "krylov_auth_secure",
+        MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+
+    private fun readStoredToken(): String {
+        val secure = runCatching { secureAuthPreferences() }.getOrNull()
+        val current = secure?.getString("access_token", null)
+        if (!current.isNullOrBlank()) return current
+        val legacy = getSharedPreferences("krylov_auth", MODE_PRIVATE).getString("access_token", null)
+        if (!legacy.isNullOrBlank() && secure != null) {
+            secure.edit().putString("access_token", legacy).apply()
+            getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
+            return legacy
+        }
+        return ""
     }
 
     private fun normalizedSoundCloudTrackUrl(rawUrl: String): String? {
@@ -486,61 +464,6 @@ class MainActivity : ComponentActivity() {
                 .build()
                 .toString()
         }.getOrNull()
-    }
-
-    private fun requestDeviceCode(): DeviceLogin {
-        val body = FormBody.Builder()
-            .add("client_id", MUSIC_CLIENT_ID)
-            .add("device_id", stableDeviceId())
-            .add("device_name", "YandexMusicUncensored Android")
-            .build()
-        val request = Request.Builder().url("$OAUTH_BASE/device/code").post(body).build()
-        try {
-            http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("Яндекс OAuth (запрос кода): HTTP ${response.code}. $raw")
-            val json = JSONObject(raw)
-            return DeviceLogin(
-                json.getString("device_code"),
-                json.getString("user_code"),
-                json.optString("verification_url", "$OAUTH_BASE/device"),
-                json.optInt("interval", 5),
-                json.optInt("expires_in", 300)
-            )
-            }
-        } catch (e: SocketTimeoutException) {
-            throw IllegalStateException("Тайм-аут при запросе кода у oauth.yandex.ru/device/code. Проверь соединение и повтори попытку.", e)
-        }
-    }
-
-    private fun pollDeviceToken(deviceCode: String): String? {
-        val body = FormBody.Builder()
-            .add("grant_type", "device_code")
-            .add("code", deviceCode)
-            .add("client_id", MUSIC_CLIENT_ID)
-            .add("client_secret", MUSIC_CLIENT_SECRET)
-            .build()
-        val request = Request.Builder().url("$OAUTH_BASE/token").post(body).build()
-        try {
-            http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            val json = runCatching { JSONObject(raw) }.getOrNull()
-            if (response.isSuccessful && json != null && json.has("access_token")) {
-                return json.getString("access_token")
-            }
-            val error = json?.optString("error").orEmpty()
-            if (error == "authorization_pending") return null
-            if (error == "slow_down") throw OAuthSlowDownException()
-            val description = json?.optString("error_description").orEmpty()
-            if (description.isNotBlank()) throw IllegalStateException("Авторизация Яндекса: $description ($error)")
-            if (!response.isSuccessful) throw IllegalStateException("Ошибка OAuth HTTP ${response.code}: $raw")
-            return null
-            }
-        } catch (e: SocketTimeoutException) {
-            // A temporary timeout while polling must not abort the device authorization flow.
-            // The caller will wait for the next polling interval and try again until the code expires.
-            return null
-        }
     }
 
     private fun api(path: String, token: String): JSONObject {
