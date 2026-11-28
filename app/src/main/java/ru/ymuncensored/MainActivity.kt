@@ -534,8 +534,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadLiked(token: String): Pair<List<MusicTrack>, String?> {
+        // Some Yandex account responses omit result.account.uid for OAuth sessions.
+        // Try the account settings endpoint as a compatible fallback.
         val account = api("/account/status", token)
-        val uid = account.getJSONObject("result").getJSONObject("account").getLong("uid")
+        val statusResult = account.optJSONObject("result")
+        val statusAccount = statusResult?.optJSONObject("account")
+        var uid = statusAccount?.optLong("uid", 0L) ?: 0L
+        if (uid <= 0L) {
+            val settings = api("/account/settings", token)
+            uid = settings.optJSONObject("result")?.optLong("uid", 0L) ?: 0L
+        }
+        if (uid <= 0L) {
+            throw IllegalStateException(
+                "Яндекс подтвердил вход, но не вернул UID аккаунта ни в /account/status, ни в /account/settings. " +
+                "Возможно, этому OAuth-приложению пока не выданы права API Яндекс Музыки."
+            )
+        }
         // Read every liked-tracks page, stopping safely if the API repeats a page.
         val ids = mutableListOf<String>()
         val seenPages = mutableSetOf<String>()
