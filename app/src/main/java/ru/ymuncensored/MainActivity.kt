@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
                                     val track = tracks[queueIndex]
                                     embeddedQuery = "${track.title} ${track.artists}"
                                     selectedSoundCloudUrl = savedSoundCloudUrls[track.id].orEmpty()
+                                    status = if (selectedSoundCloudUrl.isBlank()) "Выбери версию SoundCloud для предыдущего трека." else "Загружаю сохранённую версию…"
                                 }, modifier = Modifier.weight(1f)) { Text("Предыдущий") }
                                 OutlinedButton(enabled = queueIndex < tracks.lastIndex, onClick = {
                                     queueIndex += 1
@@ -207,6 +208,14 @@ class MainActivity : ComponentActivity() {
                                     status = if (selectedSoundCloudUrl.isBlank()) "Выбери найденную версию SoundCloud для следующего трека." else "Загружаю сохранённую версию…"
                                 }, modifier = Modifier.weight(1f)) { Text("Следующий") }
                             }
+                            OutlinedButton(
+                                onClick = {
+                                    embeddedQuery = ""
+                                    selectedSoundCloudUrl = ""
+                                    status = "Плеер закрыт. Очередь сохранена."
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Закрыть плеер") }
                             key(embeddedQuery, selectedSoundCloudUrl) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxWidth().height(260.dp),
@@ -537,24 +546,40 @@ class MainActivity : ComponentActivity() {
     private fun loadLiked(token: String): Pair<List<MusicTrack>, String?> {
         val account = api("/account/status", token)
         val uid = account.getJSONObject("result").getJSONObject("account").getLong("uid")
-        val likes = api("/users/$uid/likes/tracks?page=0", token)
-        val entries = likes.getJSONObject("result").getJSONObject("library").getJSONArray("tracks")
-        if (entries.length() == 0) return Pair(emptyList(), "Аккаунт подключён, но список «Мне нравится» пуст.")
-        val ids = (0 until minOf(entries.length(), 100)).map { entries.getJSONObject(it).getString("id") }
-        val encoded = URLEncoder.encode(ids.joinToString(","), "UTF-8")
-        val full = api("/tracks?track-ids=$encoded&page=0", token).getJSONArray("result")
-        // The /tracks endpoint is not guaranteed to preserve the order of the IDs
-        // supplied in the request. Rebuild the list using the original likes order.
-        val tracksById = (0 until full.length()).mapNotNull { i ->
-            val track = full.optJSONObject(i) ?: return@mapNotNull null
-            val artists = track.optJSONArray("artists")
-            val names = if (artists == null) "" else (0 until artists.length())
-                .mapNotNull { artists.optJSONObject(it)?.optString("name") }
-                .joinToString(", ")
-            val id = track.optString("id")
-            if (id.isBlank()) null else id to MusicTrack(id, track.optString("title", "Без названия"), names, track.optBoolean("available", true))
-        }.toMap()
-        val result = ids.mapNotNull { id -> tracksById[id] }
+        // Read every liked-tracks page, stopping safely if the API repeats a page.
+        val ids = mutableListOf<String>()
+        val seenPages = mutableSetOf<String>()
+        for (page in 0 until 100) {
+            val likes = api("/users/$uid/likes/tracks?page=$page", token)
+            val entries = likes.getJSONObject("result").getJSONObject("library").getJSONArray("tracks")
+            if (entries.length() == 0) break
+            val pageIds = (0 until entries.length()).mapNotNull { index ->
+                entries.optJSONObject(index)?.optString("id")?.takeIf { it.isNotBlank() }
+            }
+            if (pageIds.isEmpty() || !seenPages.add(pageIds.joinToString(","))) break
+            ids.addAll(pageIds)
+        }
+        val orderedIds = ids.distinct()
+        if (orderedIds.isEmpty()) return Pair(emptyList(), "Аккаунт подключён, но список «Мне нравится» пуст.")
+
+        // Fetch details in batches and reconstruct the original likes order.
+        val tracksById = mutableMapOf<String, MusicTrack>()
+        for (batch in orderedIds.chunked(50)) {
+            val encoded = URLEncoder.encode(batch.joinToString(","), "UTF-8")
+            val full = api("/tracks?track-ids=$encoded&page=0", token).getJSONArray("result")
+            for (i in 0 until full.length()) {
+                val track = full.optJSONObject(i) ?: continue
+                val artists = track.optJSONArray("artists")
+                val names = if (artists == null) "" else (0 until artists.length())
+                    .mapNotNull { artists.optJSONObject(it)?.optString("name") }
+                    .joinToString(", ")
+                val id = track.optString("id")
+                if (id.isNotBlank()) {
+                    tracksById[id] = MusicTrack(id, track.optString("title", "Без названия"), names, track.optBoolean("available", true))
+                }
+            }
+        }
+        val result = orderedIds.mapNotNull { id -> tracksById[id] }
         return Pair(result, null)
     }
 }
