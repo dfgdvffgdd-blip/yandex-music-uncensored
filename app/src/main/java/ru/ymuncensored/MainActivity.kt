@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 var matching by remember { mutableStateOf(false) }
                 var embeddedQuery by remember { mutableStateOf("") }
                 var queueIndex by remember { mutableIntStateOf(0) }
-                var playerVideoId by remember { mutableStateOf("") }
+                var selectedSoundCloudUrl by remember { mutableStateOf("") }
                 var savedSoundCloudUrls by remember {
                     mutableStateOf(runCatching {
                         val json = JSONObject(getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).getString("selected_tracks", "{}").orEmpty())
@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(16.dp))
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                        if (embeddedQuery.isNotBlank() || playerVideoId.isNotBlank()) {
+                        if (embeddedQuery.isNotBlank() || selectedSoundCloudUrl.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
                             Text("SOUNDCLOUD · ВСТРОЕННОЕ ВОСПРОИЗВЕДЕНИЕ", color = Color(0xFFFFCC00), style = MaterialTheme.typography.labelSmall)
                             Text("Очередь: ${queueIndex + 1} / ${tracks.size} · ${tracks.getOrNull(queueIndex)?.title.orEmpty()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
@@ -183,17 +183,17 @@ class MainActivity : ComponentActivity() {
                                     queueIndex -= 1
                                     val track = tracks[queueIndex]
                                     embeddedQuery = "${track.title} ${track.artists}"
-                                    playerVideoId = savedSoundCloudUrls[track.id].orEmpty()
+                                    selectedSoundCloudUrl = savedSoundCloudUrls[track.id].orEmpty()
                                 }, modifier = Modifier.weight(1f)) { Text("Предыдущий") }
                                 OutlinedButton(enabled = queueIndex < tracks.lastIndex, onClick = {
                                     queueIndex += 1
                                     val track = tracks[queueIndex]
                                     embeddedQuery = "${track.title} ${track.artists}"
-                                    playerVideoId = savedSoundCloudUrls[track.id].orEmpty()
-                                    status = if (playerVideoId.isBlank()) "Выбери найденную версию SoundCloud для следующего трека." else "Загружаю сохранённую версию…"
+                                    selectedSoundCloudUrl = savedSoundCloudUrls[track.id].orEmpty()
+                                    status = if (selectedSoundCloudUrl.isBlank()) "Выбери найденную версию SoundCloud для следующего трека." else "Загружаю сохранённую версию…"
                                 }, modifier = Modifier.weight(1f)) { Text("Следующий") }
                             }
-                            key(embeddedQuery, playerVideoId) {
+                            key(embeddedQuery, selectedSoundCloudUrl) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxWidth().height(360.dp),
                                     factory = { context ->
@@ -201,19 +201,34 @@ class MainActivity : ComponentActivity() {
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
                                             settings.mediaPlaybackRequiresUserGesture = false
+                                            settings.setSupportMultipleWindows(false)
+                                            settings.javaScriptCanOpenWindowsAutomatically = false
+                                            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                             webChromeClient = WebChromeClient()
                                             addJavascriptInterface(object {
+                                                @JavascriptInterface fun onSoundCloudReady() {
+                                                    scope.launch { status = "Плеер SoundCloud готов к воспроизведению." }
+                                                }
+                                                @JavascriptInterface fun onSoundCloudPlay() {
+                                                    scope.launch { status = "Воспроизводится выбранная версия SoundCloud." }
+                                                }
+                                                @JavascriptInterface fun onSoundCloudPause() {
+                                                    scope.launch { status = "Воспроизведение приостановлено." }
+                                                }
+                                                @JavascriptInterface fun onSoundCloudError(message: String) {
+                                                    scope.launch { status = "SoundCloud не смог загрузить трек: $message" }
+                                                }
                                                 @JavascriptInterface fun onSoundCloudEnded() {
                                                     scope.launch {
                                                         if (queueIndex < tracks.lastIndex) {
                                                             queueIndex += 1
                                                             val nextTrack = tracks[queueIndex]
                                                             embeddedQuery = "${nextTrack.title} ${nextTrack.artists}"
-                                                            playerVideoId = savedSoundCloudUrls[nextTrack.id].orEmpty()
-                                                            status = if (playerVideoId.isBlank()) "Трек закончился. Выбери версию SoundCloud для следующего лайка." else "Переключаюсь на следующий трек…"
+                                                            selectedSoundCloudUrl = savedSoundCloudUrls[nextTrack.id].orEmpty()
+                                                            status = if (selectedSoundCloudUrl.isBlank()) "Трек закончился. Выбери версию SoundCloud для следующего лайка." else "Переключаюсь на следующий трек…"
                                                         } else {
                                                             status = "Очередь лайков закончилась."
-                                                            playerVideoId = ""
+                                                            selectedSoundCloudUrl = ""
                                                         }
                                                     }
                                                 }
@@ -227,29 +242,29 @@ class MainActivity : ComponentActivity() {
                                                         !path.startsWith("/search") && path.trim('/').split('/').size >= 2
                                                     if (isSoundCloudTrack) {
                                                         val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
-                                                        playerVideoId = trackUrl
+                                                        selectedSoundCloudUrl = trackUrl
                                                         tracks.getOrNull(queueIndex)?.let { current ->
                                                             val updated = savedSoundCloudUrls + (current.id to trackUrl)
                                                             savedSoundCloudUrls = updated
                                                             getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).edit()
                                                                 .putString("selected_tracks", JSONObject(updated).toString()).apply()
                                                         }
-                                                        status = "Версия SoundCloud выбрана и сохранена для этого лайка."
+                                                        status = "Версия SoundCloud выбрана и сохранена для этого лайка. Загружаю плеер…"
                                                         return true
                                                     }
                                                     return false
                                                 }
                                             }
-                                            if (playerVideoId.isNotBlank()) {
-                                                loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(playerVideoId), "text/html", "UTF-8", null)
+                                            if (selectedSoundCloudUrl.isNotBlank()) {
+                                                loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(selectedSoundCloudUrl), "text/html", "UTF-8", null)
                                             } else {
                                                 loadUrl("https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}")
                                             }
                                         }
                                     },
                                     update = { view ->
-                                        if (playerVideoId.isNotBlank()) {
-                                            view.loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(playerVideoId), "text/html", "UTF-8", null)
+                                        if (selectedSoundCloudUrl.isNotBlank()) {
+                                            view.loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(selectedSoundCloudUrl), "text/html", "UTF-8", null)
                                         } else {
                                             val url = "https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}"
                                             if (view.url != url) view.loadUrl(url)
@@ -298,7 +313,7 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; playerVideoId = savedSoundCloudUrls[track.id].orEmpty() }) { Text("Найти в SoundCloud") }
+                                            TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; selectedSoundCloudUrl = savedSoundCloudUrls[track.id].orEmpty() }) { Text("Найти в SoundCloud") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
                                     }
@@ -307,7 +322,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                             Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); embeddedQuery = "${item.original.title} ${item.original.artists}"; playerVideoId = savedSoundCloudUrls[item.original.id].orEmpty() }) { Text("Найти версию в SoundCloud") }
+                                            TextButton(onClick = { queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); embeddedQuery = "${item.original.title} ${item.original.artists}"; selectedSoundCloudUrl = savedSoundCloudUrls[item.original.id].orEmpty() }) { Text("Найти версию в SoundCloud") }
                                             if (item.replacement == null && item.original.available) {
                                                 Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
                                             } else if (item.replacement != null) {
