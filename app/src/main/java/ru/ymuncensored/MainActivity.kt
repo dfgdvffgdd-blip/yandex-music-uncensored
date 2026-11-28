@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
@@ -52,14 +53,15 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().padding(20.dp)) {
                         Text("Yandex Music Uncensored", style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(8.dp))
-                        Text("Понравившиеся треки · автоматический поиск · интерфейс в стиле Яндекс Музыки")
+                        Text("Лайки · поиск совпадений · стиль Яндекс Музыки")
                         Spacer(Modifier.height(18.dp))
                         OutlinedTextField(
                             value = token,
                             onValueChange = { token = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("OAuth-токен Яндекса") },
-                            placeholder = { Text("Вставь токен сюда") },
+                            label = { Text("Токен Яндекс Музыки") },
+                            placeholder = { Text("Вставь музыкальный токен") },
+                            visualTransformation = PasswordVisualTransformation(),
                             singleLine = true
                         )
                         Spacer(Modifier.height(8.dp))
@@ -102,7 +104,7 @@ class MainActivity : ComponentActivity() {
                             Text("Следующий этап: поиск точных нецензурированных совпадений. Автоматически менять лайки без проверки совпадений приложение пока не будет.")
                         } else {
                             Spacer(Modifier.weight(1f))
-                            Text("Токен хранится только на устройстве в зашифрованном хранилище. Никому не отправляй его и не присылай в чат.")
+                            Text("Нужен именно токен Яндекс Музыки. Client ID и Client secret из Яндекс OAuth не подходят. Токен хранится на устройстве в зашифрованном хранилище — никому его не отправляй.")
                         }
                     }
                 }
