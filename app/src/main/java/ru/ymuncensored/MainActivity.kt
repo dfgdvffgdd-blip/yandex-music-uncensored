@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
             .build()
         http.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("Токен получен, но API Музыки ответило HTTP ${response.code}: ${body.take(300)}")
+            if (!response.isSuccessful) throw IllegalStateException("Токен получен, но API Музыки ответило HTTP ${response.code} на запрос $path: ${body.take(300)}")
             return JSONObject(body)
         }
     }
@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
     private fun findReplacement(original: MusicTrack, token: String): MusicTrack? {
         // Search all liked tracks; API availability does not identify lyric restrictions.
         val query = URLEncoder.encode("${original.title} ${original.artists}", "UTF-8")
-        val response = api("/search?text=$query&type=track", token)
+        val response = api("/search?text=$query&type=track&page=0", token)
         val results = response.optJSONObject("result")
             ?.optJSONObject("tracks")
             ?.optJSONArray("results") ?: return null
@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
         if (entries.length() == 0) return Pair(emptyList(), "Аккаунт подключён, но список «Мне нравится» пуст.")
         val ids = (0 until minOf(entries.length(), 100)).map { entries.getJSONObject(it).getString("id") }
         val encoded = URLEncoder.encode(ids.joinToString(","), "UTF-8")
-        val full = api("/tracks?track-ids=$encoded", token).getJSONArray("result")
+        val full = api("/tracks?track-ids=$encoded&page=0", token).getJSONArray("result")
         val result = (0 until full.length()).map { i ->
             val track = full.getJSONObject(i)
             val artists = track.optJSONArray("artists")
