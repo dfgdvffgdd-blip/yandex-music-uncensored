@@ -22,6 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -145,9 +146,10 @@ class MainActivity : ComponentActivity() {
             .add("device_name", "YandexMusicUncensored Android")
             .build()
         val request = Request.Builder().url("$OAUTH_BASE/device/code").post(body).build()
-        http.newCall(request).execute().use { response ->
+        try {
+            http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("Яндекс OAuth: HTTP ${response.code}. $raw")
+            if (!response.isSuccessful) throw IllegalStateException("Яндекс OAuth (запрос кода): HTTP ${response.code}. $raw")
             val json = JSONObject(raw)
             return DeviceLogin(
                 json.getString("device_code"),
@@ -156,6 +158,9 @@ class MainActivity : ComponentActivity() {
                 json.optInt("interval", 5),
                 json.optInt("expires_in", 300)
             )
+            }
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException("Тайм-аут при запросе кода у oauth.yandex.ru/device/code. Проверь соединение и повтори попытку.", e)
         }
     }
 
@@ -167,7 +172,8 @@ class MainActivity : ComponentActivity() {
             .add("client_secret", MUSIC_CLIENT_SECRET)
             .build()
         val request = Request.Builder().url("$OAUTH_BASE/token").post(body).build()
-        http.newCall(request).execute().use { response ->
+        try {
+            http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (response.isSuccessful && json != null && json.has("access_token")) {
@@ -180,6 +186,9 @@ class MainActivity : ComponentActivity() {
             if (description.isNotBlank()) throw IllegalStateException("Авторизация Яндекса: $description ($error)")
             if (!response.isSuccessful) throw IllegalStateException("Ошибка OAuth HTTP ${response.code}: $raw")
             return null
+            }
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException("Тайм-аут при ожидании токена от oauth.yandex.ru/token. Яндекс не ответил на запрос авторизации вовремя.", e)
         }
     }
 
