@@ -54,6 +54,7 @@ replace_once(
                                     embeddedQuery = ""
                                     selectedSoundCloudUrl = ""
                                     queueIndex = 0
+                                    getSharedPreferences("krylov_auth", MODE_PRIVATE).edit().remove("access_token").apply()
                                     token = ""
                                     status = "Запрашиваю код авторизации у Яндекса…"''',
 "reset state on login"
