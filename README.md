@@ -1,45 +1,51 @@
 # KRYLOV — Music Tools
 
-Android-приложение для загрузки лайков Яндекс Музыки и поиска альтернативных версий треков.
+Android-приложение для работы с лайками Яндекс Музыки и поиска альтернативных версий треков.
 
 ## Возможности
 
-- Авторизация через OAuth Device Flow: пароль Яндекса не вводится в приложении.
-- Загрузка списка «Мне нравится» постранично, с сохранением исходного порядка.
+- Авторизация через официальный Yandex ID LoginSDK для Android.
+- OAuth-токен хранится в зашифрованном хранилище Android Keystore.
+- Загрузка списка «Мне нравится» постранично с сохранением исходного порядка.
 - Поиск похожих доступных треков в Яндекс Музыке.
-- Поиск вручную в SoundCloud и выбор конкретной версии.
+- Ручной поиск и выбор версии в SoundCloud.
 - Сохранение выбранной ссылки SoundCloud для каждого лайка.
 - Встроенный официальный SoundCloud Widget.
-- Очередь лайков с переходом к следующему сохранённому треку по завершении текущего.
-- Если для следующего трека версия ещё не выбрана, приложение открывает поиск SoundCloud.
+- Очередь лайков с автоматическим переходом к следующему треку, если для него заранее сохранена ссылка.
+- Если сохранённая запись не подходит или недоступна, можно удалить выбор и найти другую версию.
+
+## Требуемая настройка Yandex OAuth
+
+Перед входом через LoginSDK владелец приложения должен настроить платформу Android в кабинете Yandex OAuth:
+
+1. Открыть свойства OAuth-приложения с Client ID, используемым в app/build.gradle.kts.
+2. Добавить платформу Android.
+3. Указать package name: ru.ymuncensored.
+4. Указать SHA-256 отпечаток сертификата debug APK. Он печатается в шаге Print APK SHA256 certificate fingerprint в GitHub Actions.
+5. Убедиться, что для OAuth-приложения разрешены права, необходимые для API Яндекс Музыки.
+
+LoginSDK для Android официально требует Client ID, Android package name и SHA-256 отпечаток подписи. Client secret в APK больше не используется.
 
 ## Установка тестовой сборки
 
 1. Открой вкладку Actions в GitHub.
-2. Выбери последний успешный запуск workflow **Build Android APK**.
-3. Внизу страницы скачай artifact `yandex-music-uncensored-debug`.
+2. Выбери последний успешный запуск workflow Build Android APK.
+3. Внизу страницы скачай artifact yandex-music-uncensored-debug.
 4. Распакуй архив и установи APK на Android.
 
-## Важные ограничения
+## Ограничения
 
 - SoundCloud воспроизводится официальным встроенным Widget, а не собственным ExoPlayer.
 - Приложение не извлекает прямые аудиопотоки и не обходит DRM или ограничения сервисов.
-- Яндекс API не сообщает, подвергнута ли запись цензуре. Поиск похожего трека не подтверждает, что версия нецензурированная, оригинальная или старая.
+- API Яндекс Музыки не сообщает, подвергнута ли запись цензуре.
+- Поиск похожего трека не подтверждает, что версия нецензурированная, оригинальная или старая.
 - Автоматический выбор старой оригинальной версии не гарантируется: найденную запись нужно проверить и выбрать вручную.
-- Автопереход работает для следующих треков, для которых заранее сохранена ссылка SoundCloud. Иначе откроется поиск для ручного выбора.
+- Автопереход на следующий лайк возможен для треков, для которых заранее сохранена ссылка SoundCloud. Иначе откроется поиск для ручного выбора.
+
+## Важное замечание о безопасности
+
+Ранее Client secret был добавлен в исходный код и попал в историю публичного репозитория и старые тестовые APK. Удаление из текущей версии не отзывает старый ключ. Владелец OAuth-приложения должен отозвать/перевыпустить этот secret в кабинете Яндекс OAuth. Новая версия использует официальный Android LoginSDK и не содержит client secret.
 
 ## Сборка
 
-GitHub Actions собирает debug APK при каждом push в `main` и публикует его как artifact.
-
-
-## Version 0.11.0 hardening
-
-The Android CI build applies a checked source-hardening patch before compilation:
-- Ignore duplicate SoundCloud finish callbacks to prevent skipping queue entries.
-- Accept only canonical HTTPS SoundCloud track permalinks in top-level navigation.
-- Reuse one stable device ID for OAuth device authorization.
-- Respect the OAuth `slow_down` response by increasing the polling interval.
-- Clear stale player and match state when signing out or starting a new login.
-
-The patch script aborts the build if an expected source block is missing or ambiguous.
+GitHub Actions собирает debug APK при каждом push в main и публикует его как artifact.
