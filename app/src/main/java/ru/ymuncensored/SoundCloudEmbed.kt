@@ -20,11 +20,19 @@ internal object SoundCloudEmbed {
               <script src="https://w.soundcloud.com/player/api.js"></script>
               <script>
                 var widget = SC.Widget(document.getElementById('sc'));
-                widget.bind(SC.Widget.Events.FINISH, function() {
-                  if (window.Krylov && window.Krylov.onSoundCloudEnded) {
-                    window.Krylov.onSoundCloudEnded();
-                  }
-                });
+                function callBridge(name, value) {
+                  try {
+                    if (window.Krylov && typeof window.Krylov[name] === 'function') {
+                      if (typeof value === 'undefined') window.Krylov[name]();
+                      else window.Krylov[name](String(value));
+                    }
+                  } catch (e) {}
+                }
+                widget.bind(SC.Widget.Events.READY, function() { callBridge('onSoundCloudReady'); });
+                widget.bind(SC.Widget.Events.PLAY, function() { callBridge('onSoundCloudPlay'); });
+                widget.bind(SC.Widget.Events.PAUSE, function() { callBridge('onSoundCloudPause'); });
+                widget.bind(SC.Widget.Events.FINISH, function() { callBridge('onSoundCloudEnded'); });
+                widget.bind(SC.Widget.Events.ERROR, function(event) { callBridge('onSoundCloudError', event && event.message ? event.message : 'недоступный трек'); });
               </script>
             </body></html>
         """.trimIndent()
