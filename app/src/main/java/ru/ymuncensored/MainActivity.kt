@@ -164,7 +164,7 @@ class MainActivity : ComponentActivity() {
                                         WebView(context).apply {
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
-                                            settings.mediaPlaybackRequiresUserGesture = true
+                                            settings.mediaPlaybackRequiresUserGesture = false
                                             webChromeClient = WebChromeClient()
                                             addJavascriptInterface(object {
                                                 @JavascriptInterface fun onTrackEnded() {
