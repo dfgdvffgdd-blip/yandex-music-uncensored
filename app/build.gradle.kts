@@ -12,8 +12,8 @@ android {
         applicationId = "ru.ymuncensored"
         minSdk = 23
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.13.1"
+        versionCode = 18
+        versionName = "0.13.2"
         manifestPlaceholders["YANDEX_CLIENT_ID"] = "23cabbbdc6cd418abb4b39c32c41195d"
     }
 
