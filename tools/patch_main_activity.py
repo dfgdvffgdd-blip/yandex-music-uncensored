@@ -176,5 +176,30 @@ replace_once(
 "OAuth slow_down response"
 )
 
+replace_once(
+'''                            ) { Text("Закрыть плеер") }
+                            key(embeddedQuery, selectedSoundCloudUrl) {''',
+'''                            ) { Text("Закрыть плеер") }
+                            if (selectedSoundCloudUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        tracks.getOrNull(queueIndex)?.let { current ->
+                                            val updated = savedSoundCloudUrls - current.id
+                                            savedSoundCloudUrls = updated
+                                            getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).edit()
+                                                .putString("selected_tracks", JSONObject(updated).toString()).apply()
+                                        }
+                                        selectedSoundCloudUrl = ""
+                                        val current = tracks.getOrNull(queueIndex)
+                                        embeddedQuery = current?.let { "\${it.title} \${it.artists}" }.orEmpty()
+                                        status = "Ищу другую версию. Выбери подходящий трек в результатах."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Найти другую версию") }
+                            }
+                            key(embeddedQuery, selectedSoundCloudUrl) {''',
+"replace saved SoundCloud version"
+)
+
 path.write_text(source, encoding="utf-8")
 print("Applied 9 source hardening patches.")
