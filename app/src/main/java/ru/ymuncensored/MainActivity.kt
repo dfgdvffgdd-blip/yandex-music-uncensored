@@ -7,6 +7,8 @@ import android.content.Context
 import android.widget.Toast
 import android.net.Uri
 import android.webkit.WebChromeClient
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.os.Bundle
@@ -16,6 +18,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -60,6 +63,9 @@ class MainActivity : ComponentActivity() {
                 var matching by remember { mutableStateOf(false) }
                 var embeddedQuery by remember { mutableStateOf("") }
                 var embeddedSource by remember { mutableStateOf("YouTube") }
+                var queueIndex by remember { mutableIntStateOf(0) }
+                var playerVideoId by remember { mutableStateOf("") }
+                var savedVideoIds by remember { mutableStateOf(mapOf<Int, String>()) }
 
                 fun openVerificationPage() {
                     val url = login?.verificationUrl ?: "https://oauth.yandex.ru/device"
@@ -143,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(16.dp))
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                        if (embeddedQuery.isNotBlank()) {
+                        if (embeddedQuery.isNotBlank() || playerVideoId.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { embeddedSource = "YouTube" }) { Text("YouTube") }
@@ -151,7 +157,7 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = { embeddedQuery = "" }) { Text("Закрыть") }
                             }
                             Text("Поиск: $embeddedQuery · $embeddedSource", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                            key(embeddedSource, embeddedQuery) {
+                            key(embeddedSource, embeddedQuery, playerVideoId) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxWidth().height(440.dp),
                                     factory = { context ->
@@ -160,22 +166,58 @@ class MainActivity : ComponentActivity() {
                                             settings.domStorageEnabled = true
                                             settings.mediaPlaybackRequiresUserGesture = true
                                             webChromeClient = WebChromeClient()
-                                            webViewClient = WebViewClient()
-                                            val query = Uri.encode(embeddedQuery)
-                                            val url = if (embeddedSource == "YouTube")
-                                                "https://m.youtube.com/results?search_query=$query"
-                                            else
-                                                "https://m.soundcloud.com/search/sounds?q=$query"
-                                            loadUrl(url)
+                                            addJavascriptInterface(object {
+                                                @JavascriptInterface fun onTrackEnded() {
+                                                    scope.launch {
+                                                        if (queueIndex < tracks.lastIndex) {
+                                                            val next = queueIndex + 1
+                                                            queueIndex = next
+                                                            embeddedQuery = "${tracks[next].title} ${tracks[next].artists}"
+                                                            embeddedSource = "YouTube"
+                                                            playerVideoId = savedVideoIds[next].orEmpty()
+                                                            status = if (playerVideoId.isBlank()) "Следующий трек: выбери его исходную версию в результатах поиска." else "Играет следующий трек из твоих лайков."
+                                                        } else {
+                                                            status = "Очередь лайков закончилась."
+                                                            playerVideoId = ""
+                                                        }
+                                                    }
+                                                }
+                                            }, "Krylov")
+                                            webViewClient = object : WebViewClient() {
+                                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                                    val uri = request.url
+                                                    if (embeddedSource == "YouTube" && (uri.host?.contains("youtube.com") == true || uri.host == "youtu.be")) {
+                                                        val id = if (uri.host == "youtu.be") uri.lastPathSegment.orEmpty() else uri.getQueryParameter("v").orEmpty()
+                                                        if (id.isNotBlank()) {
+                                                            savedVideoIds = savedVideoIds + (queueIndex to id)
+                                                            playerVideoId = id
+                                                            status = "Версия сохранена для этого трека. После окончания перейду к следующему лайку."
+                                                            return true
+                                                        }
+                                                    }
+                                                    return false
+                                                }
+                                            }
+                                            val url = if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
+                                                "file:///android_asset/player.html"
+                                            } else {
+                                                val query = Uri.encode(embeddedQuery)
+                                                if (embeddedSource == "YouTube") "https://m.youtube.com/results?search_query=$query"
+                                                else "https://m.soundcloud.com/search/sounds?q=$query"
+                                            }
+                                            if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
+                                                loadDataWithBaseURL("https://www.youtube.com", youtubePlayerHtml(playerVideoId), "text/html", "UTF-8", null)
+                                            } else loadUrl(url)
                                         }
                                     },
                                     update = { view ->
-                                        val query = Uri.encode(embeddedQuery)
-                                        val url = if (embeddedSource == "YouTube")
-                                            "https://m.youtube.com/results?search_query=$query"
-                                        else
-                                            "https://m.soundcloud.com/search/sounds?q=$query"
-                                        if (view.url != url) view.loadUrl(url)
+                                        if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
+                                            view.loadDataWithBaseURL("https://www.youtube.com", youtubePlayerHtml(playerVideoId), "text/html", "UTF-8", null)
+                                        } else {
+                                            val query = Uri.encode(embeddedQuery)
+                                            val url = if (embeddedSource == "YouTube") "https://m.youtube.com/results?search_query=$query" else "https://m.soundcloud.com/search/sounds?q=$query"
+                                            if (view.url != url) view.loadUrl(url)
+                                        }
                                     }
                                 )
                             }
@@ -215,12 +257,12 @@ class MainActivity : ComponentActivity() {
                             Text(if (matches.isEmpty()) "Твои лайки (${tracks.size})" else "Результаты проверки", color = Color.White, style = MaterialTheme.typography.titleMedium)
                             LazyColumn(Modifier.weight(1f)) {
                                 if (matches.isEmpty()) {
-                                    items(tracks) { track ->
+                                    itemsIndexed(tracks) { index, track ->
                                         Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { embeddedQuery = "${track.title} ${track.artists}"; embeddedSource = "YouTube" }) { Text("Найти и слушать внутри KRYLOV") }
+                                            TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; embeddedSource = "YouTube"; playerVideoId = savedVideoIds[index].orEmpty() }) { Text("Слушать по порядку") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
                                     }
@@ -256,6 +298,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun youtubePlayerHtml(videoId: String): String = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>html,body,#player{margin:0;width:100%;height:100%;background:#000}</style></head>
+        <body><div id="player"></div><script>
+        var tag=document.createElement('script');tag.src="https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);var player;
+        function onYouTubeIframeAPIReady(){player=new YT.Player('player',{width:'100%',height:'100%',
+          videoId:'$videoId',playerVars:{playsinline:1,rel:0},
+          events:{'onStateChange':function(e){if(e.data===0){Krylov.onTrackEnded();}}}});}
+        </script></body></html>
+    """.trimIndent()
 
     private fun requestDeviceCode(): DeviceLogin {
         val body = FormBody.Builder()
