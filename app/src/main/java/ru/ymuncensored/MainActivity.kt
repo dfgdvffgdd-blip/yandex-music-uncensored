@@ -263,11 +263,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     update = { view ->
-                                        if (selectedSoundCloudUrl.isNotBlank()) {
-                                            view.loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(selectedSoundCloudUrl), "text/html", "UTF-8", null)
-                                        } else {
-                                            val url = "https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}"
-                                            if (view.url != url) view.loadUrl(url)
+                                        val target = if (selectedSoundCloudUrl.isNotBlank()) "embed:${selectedSoundCloudUrl}" else "search:${embeddedQuery}"
+                                        if (view.tag != target) {
+                                            view.tag = target
+                                            if (selectedSoundCloudUrl.isNotBlank()) {
+                                                view.loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(selectedSoundCloudUrl), "text/html", "UTF-8", null)
+                                            } else {
+                                                view.loadUrl("https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}")
+                                            }
                                         }
                                     }
                                 )
