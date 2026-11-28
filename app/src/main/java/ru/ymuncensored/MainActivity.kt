@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFCC00))) {
                 val scope = rememberCoroutineScope()
-                var status by remember { mutableStateOf("Подключи Яндекс Музыку через безопасное подтверждение на сайте Яндекса.") }
+                var status by remember { mutableStateOf("Подключи аккаунт Яндекса через официальный способ авторизации.") }
                 var busy by remember { mutableStateOf(false) }
                 var token by remember { mutableStateOf(readStoredToken()) }
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
@@ -144,7 +145,6 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = {
                                 token = ""
                                 secureAuthPreferences().edit().remove("access_token").apply()
-                                login = null
                                 tracks = emptyList()
                                 matches = emptyList()
                                 embeddedQuery = ""
