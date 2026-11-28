@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(6.dp))
                         Text("MUSIC TOOLS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(18.dp))
-                        Text("Лайки · поиск совпадений", color = Color.LightGray)
+                        Text("Лайки · поиск похожих версий", color = Color.LightGray)
                         Spacer(Modifier.height(22.dp))
                         Button(
                             enabled = !busy,
@@ -269,6 +269,7 @@ class MainActivity : ComponentActivity() {
                                                         } else {
                                                             status = "Очередь лайков закончилась."
                                                             selectedSoundCloudUrl = ""
+                                                            embeddedQuery = ""
                                                         }
                                                     }
                                                 }
@@ -368,7 +369,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                             matches = found
                                             val count = found.count { it.replacement != null }
-                                            status = "Проверка завершена. Найдено похожих версий: $count из ${found.size} проверенных треков."
+                                            status = "Поиск завершён. Найдено похожих версий: $count из ${found.size}. Цензура аудио автоматически не определяется."
                                         } catch (e: Exception) {
                                             status = e.message ?: "Не удалось выполнить поиск замен."
                                         } finally {
@@ -377,7 +378,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text(if (matching) "Ищу совпадения…" else "Проверить версии треков") }
+                            ) { Text(if (matching) "Ищу совпадения…" else "Найти похожие версии") }
                             Spacer(Modifier.height(8.dp))
                             Text(if (matches.isEmpty()) "Твои лайки (${tracks.size})" else "Результаты проверки", color = Color.White, style = MaterialTheme.typography.titleMedium)
                             LazyColumn(Modifier.weight(1f)) {
@@ -401,16 +402,16 @@ class MainActivity : ComponentActivity() {
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             TextButton(onClick = { queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); embeddedQuery = "${item.original.title} ${item.original.artists}"; selectedSoundCloudUrl = savedSoundCloudUrls[item.original.id].orEmpty() }) { Text("Найти версию в SoundCloud") }
                                             if (item.replacement == null && item.original.available) {
-                                                Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
+                                                Text("Трек доступен в Яндекс Музыке. Наличие цензуры API не сообщает.", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
                                             } else if (item.replacement != null) {
-                                                Text("Возможная замена: ${item.replacement.title}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
+                                                Text("Похожая версия (не проверена на цензуру): ${item.replacement.title}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
                                                 Text(item.replacement.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                                 TextButton(onClick = {
                                                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.yandex.ru/track/${item.replacement.id}"))
                                                     startActivity(intent)
                                                 }) { Text("Открыть замену в Яндекс Музыке") }
                                             } else {
-                                                Text("Похожая доступная версия не найдена", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
+                                                Text("Похожее совпадение в Яндекс Музыке не найдено", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
