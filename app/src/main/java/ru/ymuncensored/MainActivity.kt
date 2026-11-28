@@ -238,50 +238,9 @@ class MainActivity : ComponentActivity() {
                                             webViewClient = object : WebViewClient() {
                                                 override fun onPageFinished(view: WebView, url: String) {
                                                     super.onPageFinished(view, url)
-                                                    if (embeddedSource == "YouTube" && playerVideoId.isBlank() && embeddedQuery.isNotBlank()) {
-                                                        val queryJs = JSONObject.quote(embeddedQuery)
-                                                        val script = """
-                                                            (function() {
-                                                              if (window.__krylovAutoPickStarted) return;
-                                                              window.__krylovAutoPickStarted = true;
-                                                              var wanted = $queryJs.toLowerCase();
-                                                              var clean = function(v) { return (v || '').toLowerCase().replace(/[^a-zа-яё0-9]/gi, ''); };
-                                                              var banned = ['remix','live','cover','karaoke','slowed','speedup','nightcore','реакция','ремикс','кавер','лайв','минус'];
-                                                              var tries = 0;
-                                                              function pick() {
-                                                                if (window.KrylovAutoPicked) return;
-                                                                var links = Array.from(document.querySelectorAll('a[href*="/watch?v="], a[href*="youtu.be/"]'));
-                                                                var seen = {};
-                                                                var candidates = [];
-                                                                links.forEach(function(a) {
-                                                                  var href = a.href || a.getAttribute('href') || '';
-                                                                  var match = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || href.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
-                                                                  if (!match || seen[match[1]]) return;
-                                                                  seen[match[1]] = true;
-                                                                  var parent = a.closest('ytd-video-renderer, ytm-video-with-context-renderer, ytd-compact-video-renderer') || a.parentElement;
-                                                                  var title = ((a.getAttribute('title') || a.innerText || '') + ' ' + (parent ? parent.innerText : '')).trim();
-                                                                  var normalized = clean(title);
-                                                                  var words = wanted.split(/\s+/).filter(function(w){return w.length > 2;});
-                                                                  var score = words.reduce(function(n,w){return n + (normalized.indexOf(clean(w)) >= 0 ? 1 : 0);},0);
-                                                                  var bad = banned.some(function(w){return normalized.indexOf(w) >= 0;});
-                                                                  candidates.push({id:match[1],title:title,score:score,bad:bad});
-                                                                });
-                                                                candidates.sort(function(a,b){return (b.score - (b.bad?100:0)) - (a.score - (a.bad?100:0));});
-                                                                var best = candidates.find(function(c){return !c.bad && c.score > 0;});
-                                                                if (best) {
-                                                                  window.KrylovAutoPicked = true;
-                                                                  window.Krylov.onVideoFound(best.id, best.title.substring(0,100));
-                                                                  return;
-                                                                }
-                                                                tries++;
-                                                                if (tries < 12) setTimeout(pick, 700);
-                                                                else window.Krylov.onVideoNotFound();
-                                                              }
-                                                              setTimeout(pick, 700);
-                                                            })();
-                                                        """.trimIndent()
-                                                        view.evaluateJavascript(script, null)
-                                                    }
+                                                    // Keep YouTube search results visible. Automatic DOM selection
+                                                    // switched to the embedded player immediately and caused a
+                                                    // black screen on some mobile WebView/YouTube versions.
                                                 }
 
                                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
