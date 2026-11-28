@@ -306,7 +306,7 @@ class MainActivity : ComponentActivity() {
         var tag=document.createElement('script');tag.src="https://www.youtube.com/iframe_api";
         document.head.appendChild(tag);var player;
         function onYouTubeIframeAPIReady(){player=new YT.Player('player',{width:'100%',height:'100%',
-          videoId:'$videoId',playerVars:{playsinline:1,rel:0},
+          videoId:'$videoId',playerVars:{playsinline:1,rel:0,autoplay:1},
           events:{'onStateChange':function(e){if(e.data===0){Krylov.onTrackEnded();}}}});}
         </script></body></html>
     """.trimIndent()
