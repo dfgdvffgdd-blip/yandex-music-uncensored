@@ -30,7 +30,8 @@ private const val MUSIC_CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"
 private const val MUSIC_CLIENT_SECRET = "53bc75238f0c4d08a118e51fe9203300"
 private const val OAUTH_BASE = "https://oauth.yandex.ru"
 
-data class MusicTrack(val id: String, val title: String, val artists: String)
+data class MusicTrack(val id: String, val title: String, val artists: String, val available: Boolean = true)
+data class TrackMatch(val original: MusicTrack, val replacement: MusicTrack?)
 data class DeviceLogin(val deviceCode: String, val userCode: String, val verificationUrl: String, val interval: Int, val expiresIn: Int)
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +47,8 @@ class MainActivity : ComponentActivity() {
                 var login by remember { mutableStateOf<DeviceLogin?>(null) }
                 var token by remember { mutableStateOf("") }
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
+                var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
+                var matching by remember { mutableStateOf(false) }
 
                 fun openVerificationPage() {
                     val url = login?.verificationUrl ?: "https://oauth.yandex.ru/device"
@@ -65,6 +68,7 @@ class MainActivity : ComponentActivity() {
                                     busy = true
                                     login = null
                                     tracks = emptyList()
+                                    matches = emptyList()
                                     token = ""
                                     status = "Запрашиваю код авторизации у Яндекса…"
                                     try {
@@ -118,15 +122,68 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(16.dp))
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                         if (tracks.isNotEmpty()) {
-                            Spacer(Modifier.height(16.dp))
-                            Text("Понравившиеся треки", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                            LazyColumn(Modifier.weight(1f)) {
-                                items(tracks) { track ->
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                                        Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                                        Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                enabled = !matching && !busy,
+                                onClick = {
+                                    scope.launch {
+                                        matching = true
+                                        matches = emptyList()
+                                        try {
+                                            val found = withContext(Dispatchers.IO) {
+                                                tracks.mapIndexed { index, track ->
+                                                    val result = findReplacement(track, token)
+                                                    withContext(Dispatchers.Main) {
+                                                        status = "Проверено ${index + 1} из ${tracks.size} треков…"
+                                                    }
+                                                    delay(250)
+                                                    TrackMatch(track, result)
+                                                }
+                                            }
+                                            matches = found
+                                            val count = found.count { it.replacement != null }
+                                            status = "Проверка завершена. Найдено замен: $count из ${found.count { !it.original.available }} недоступных треков."
+                                        } catch (e: Exception) {
+                                            status = e.message ?: "Не удалось выполнить поиск замен."
+                                        } finally {
+                                            matching = false
+                                        }
                                     }
-                                    HorizontalDivider(color = Color.DarkGray)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (matching) "Ищу совпадения…" else "Найти замены заблокированным трекам") }
+                            Spacer(Modifier.height(8.dp))
+                            Text(if (matches.isEmpty()) "Твои лайки (${tracks.size})" else "Результаты проверки", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            LazyColumn(Modifier.weight(1f)) {
+                                if (matches.isEmpty()) {
+                                    items(tracks) { track ->
+                                        Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+                                            Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                                            Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        HorizontalDivider(color = Color.DarkGray)
+                                    }
+                                } else {
+                                    items(matches) { item ->
+                                        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                                            Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                                            Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            if (item.original.available) {
+                                                Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
+                                            } else if (item.replacement != null) {
+                                                Text("Возможная замена: ${item.replacement.title}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
+                                                Text(item.replacement.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                                TextButton(onClick = {
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.yandex.ru/track/${item.replacement.id}"))
+                                                    startActivity(intent)
+                                                }) { Text("Открыть замену в Яндекс Музыке") }
+                                            } else {
+                                                Text("Точное совпадение не найдено", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        HorizontalDivider(color = Color.DarkGray)
+                                    }
                                 }
                             }
                         } else {
@@ -207,6 +264,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun findReplacement(original: MusicTrack, token: String): MusicTrack? {
+        if (original.available) return null
+        val query = URLEncoder.encode("${original.title} ${original.artists}", "UTF-8")
+        val response = api("/search?text=$query&type=track", token)
+        val results = response.optJSONObject("result")
+            ?.optJSONObject("tracks")
+            ?.optJSONArray("results") ?: return null
+        var best: MusicTrack? = null
+        var bestScore = 0.0
+        for (i in 0 until minOf(results.length(), 20)) {
+            val item = results.optJSONObject(i) ?: continue
+            val candidateArtists = item.optJSONArray("artists")
+            val artistNames = if (candidateArtists == null) "" else (0 until candidateArtists.length())
+                .mapNotNull { candidateArtists.optJSONObject(it)?.optString("name") }
+                .joinToString(", ")
+            val candidate = MusicTrack(
+                item.optString("id"),
+                item.optString("title", ""),
+                artistNames,
+                item.optBoolean("available", false)
+            )
+            if (!candidate.available || candidate.id.isBlank() || candidate.id == original.id) continue
+            val titleScore = similarity(normalize(original.title), normalize(candidate.title))
+            val artistScore = similarity(normalize(original.artists), normalize(candidate.artists))
+            val score = titleScore * 0.75 + artistScore * 0.25
+            if (titleScore >= 0.82 && artistScore >= 0.55 && score > bestScore) {
+                best = candidate
+                bestScore = score
+            }
+        }
+        return best
+    }
+
+    private fun normalize(value: String): String =
+        value.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+    private fun similarity(a: String, b: String): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        if (a == b) return 1.0
+        val previous = IntArray(b.length + 1) { it }
+        var current = IntArray(b.length + 1)
+        for (i in a.indices) {
+            current[0] = i + 1
+            for (j in b.indices) {
+                val cost = if (a[i] == b[j]) 0 else 1
+                current[j + 1] = minOf(current[j] + 1, previous[j + 1] + 1, previous[j] + cost)
+            }
+            for (j in previous.indices) previous[j] = current[j]
+        }
+        return 1.0 - previous[b.length].toDouble() / maxOf(a.length, b.length)
+    }
+
     private fun loadLiked(token: String): Pair<List<MusicTrack>, String?> {
         val account = api("/account/status", token)
         val uid = account.getJSONObject("result").getJSONObject("account").getLong("uid")
@@ -222,7 +331,7 @@ class MainActivity : ComponentActivity() {
             val names = if (artists == null) "" else (0 until artists.length())
                 .mapNotNull { artists.optJSONObject(it)?.optString("name") }
                 .joinToString(", ")
-            MusicTrack(track.optString("id"), track.optString("title", "Без названия"), names)
+            MusicTrack(track.optString("id"), track.optString("title", "Без названия"), names, track.optBoolean("available", true))
         }
         return Pair(result, null)
     }
