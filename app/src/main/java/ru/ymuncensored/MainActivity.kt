@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -57,9 +58,11 @@ class MainActivity : ComponentActivity() {
 
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF101010)) {
                     Column(Modifier.fillMaxSize().padding(20.dp)) {
-                        Text("Yandex Music Uncensored", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Лайки · поиск совпадений · интерфейс в стиле Яндекс Музыки", color = Color.LightGray)
+                        Text("KRYLOV", style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 7.sp), color = Color.White)
+                        Spacer(Modifier.height(6.dp))
+                        Text("MUSIC TOOLS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(18.dp))
+                        Text("Лайки · поиск совпадений", color = Color.LightGray)
                         Spacer(Modifier.height(22.dp))
                         Button(
                             enabled = !busy,
