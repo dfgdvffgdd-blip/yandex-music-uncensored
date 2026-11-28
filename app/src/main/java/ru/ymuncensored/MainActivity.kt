@@ -62,10 +62,14 @@ class MainActivity : ComponentActivity() {
                 var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
                 var matching by remember { mutableStateOf(false) }
                 var embeddedQuery by remember { mutableStateOf("") }
-                var embeddedSource by remember { mutableStateOf("YouTube") }
                 var queueIndex by remember { mutableIntStateOf(0) }
                 var playerVideoId by remember { mutableStateOf("") }
-                var savedSoundCloudUrls by remember { mutableStateOf(mapOf<String, String>()) }
+                var savedSoundCloudUrls by remember {
+                    mutableStateOf(runCatching {
+                        val json = JSONObject(getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).getString("selected_tracks", "{}").orEmpty())
+                        json.keys().asSequence().associateWith { key -> json.getString(key) }
+                    }.getOrDefault(emptyMap()))
+                }
 
                 // Restore the Yandex session after the app process is recreated.
                 LaunchedEffect(Unit) {
@@ -225,7 +229,10 @@ class MainActivity : ComponentActivity() {
                                                         val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
                                                         playerVideoId = trackUrl
                                                         tracks.getOrNull(queueIndex)?.let { current ->
-                                                            savedSoundCloudUrls = savedSoundCloudUrls + (current.id to trackUrl)
+                                                            val updated = savedSoundCloudUrls + (current.id to trackUrl)
+                                                            savedSoundCloudUrls = updated
+                                                            getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).edit()
+                                                                .putString("selected_tracks", JSONObject(updated).toString()).apply()
                                                         }
                                                         status = "Версия SoundCloud выбрана и сохранена для этого лайка."
                                                         return true
