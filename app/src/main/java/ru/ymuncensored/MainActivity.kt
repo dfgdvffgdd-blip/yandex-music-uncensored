@@ -76,11 +76,11 @@ class MainActivity : ComponentActivity() {
                                             delay(code.interval.coerceAtLeast(5) * 1000L)
                                             received = withContext(Dispatchers.IO) { pollDeviceToken(code.deviceCode) }
                                         }
-                                        if (received == null) throw IllegalStateException("Время действия кода истекло. Нажми «Подключить» и попробуй ещё раз.")
-                                        token = received
+                                        val finalToken = received ?: throw IllegalStateException("Время действия кода истекло. Нажми «Подключить» и попробуй ещё раз.")
+                                        token = finalToken
                                         login = null
                                         status = "Токен получен. Проверяю доступ к аккаунту и загружаю лайки…"
-                                        val result = withContext(Dispatchers.IO) { loadLiked(received) }
+                                        val result = withContext(Dispatchers.IO) { loadLiked(finalToken) }
                                         tracks = result.first
                                         status = if (tracks.isEmpty()) result.second ?: "Лайки не найдены." else "Подключено. Загружено треков: ${tracks.size}"
                                     } catch (e: Exception) {
