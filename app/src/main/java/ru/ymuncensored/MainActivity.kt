@@ -338,8 +338,13 @@ class MainActivity : ComponentActivity() {
                                                 view.loadUrl("https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}")
                                             }
                                         }
-                                    }
-                                )
+                                    },
+                                    onRelease = { view ->
+                                        view.stopLoading()
+                                        view.loadUrl("about:blank")
+                                        view.removeJavascriptInterface("Krylov")
+                                        view.destroy()
+                                    }                                )
                             }
                         }
                         if (tracks.isNotEmpty()) {
@@ -382,6 +387,9 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                                            if (savedSoundCloudUrls.containsKey(track.id)) {
+                                                Text("Версия SoundCloud сохранена", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodySmall)
+                                            }
                                             TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; selectedSoundCloudUrl = savedSoundCloudUrls[track.id].orEmpty() }) { Text("Найти в SoundCloud") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
