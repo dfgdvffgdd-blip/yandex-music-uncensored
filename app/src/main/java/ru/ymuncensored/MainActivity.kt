@@ -1,6 +1,10 @@
 package ru.ymuncensored
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -112,10 +116,19 @@ class MainActivity : ComponentActivity() {
                             Text("Код подтверждения", color = Color.LightGray)
                             Text(code.userCode, style = MaterialTheme.typography.headlineLarge, color = Color(0xFFFFCC00))
                             Spacer(Modifier.height(8.dp))
-                            Button(onClick = { openVerificationPage() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Открыть страницу подтверждения")
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Код Яндекса", code.userCode))
+                                    Toast.makeText(this@MainActivity, "Код скопирован", Toast.LENGTH_SHORT).show()
+                                }, modifier = Modifier.weight(1f)) {
+                                    Text("Скопировать код")
+                                }
+                                OutlinedButton(onClick = { openVerificationPage() }, modifier = Modifier.weight(1f)) {
+                                    Text("Открыть Яндекс")
+                                }
                             }
-                            Text("На странице Яндекса введи этот код и разреши доступ. Не отправляй код другим людям.", color = Color.LightGray)
+                            Text("Введи скопированный код на странице Яндекса и подтверди доступ. Код действует ограниченное время и предназначен только для этого входа.", color = Color.LightGray)
                         }
 
                         if (token.isNotBlank()) {
