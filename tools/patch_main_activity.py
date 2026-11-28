@@ -191,7 +191,7 @@ replace_once(
                                         }
                                         selectedSoundCloudUrl = ""
                                         val current = tracks.getOrNull(queueIndex)
-                                        embeddedQuery = current?.let { "\${it.title} \${it.artists}" }.orEmpty()
+                                        embeddedQuery = current?.let { "${it.title} ${it.artists}" }.orEmpty()
                                         status = "Ищу другую версию. Выбери подходящий трек в результатах."
                                     },
                                     modifier = Modifier.fillMaxWidth()
