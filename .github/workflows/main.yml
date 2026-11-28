@@ -25,6 +25,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Apply source hardening patches
+        run: python3 tools/patch_main_activity.py
+
       - name: Build APK
         run: gradle :app:assembleDebug
 
