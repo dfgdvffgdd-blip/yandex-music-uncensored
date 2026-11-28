@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 val authLauncher = rememberLauncherForActivityResult(contract = yandexAuthSdk.contract) { result ->
                     when (result) {
                         is YandexAuthResult.Success -> {
-                            val newToken = result.token
+                            val newToken = result.token.value
                             token = newToken
                             secureAuthPreferences().edit().putString("access_token", newToken).apply()
                             scope.launch {
