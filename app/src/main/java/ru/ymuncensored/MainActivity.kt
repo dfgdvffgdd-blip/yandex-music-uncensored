@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
     private fun loadLiked(token: String): Pair<List<MusicTrack>, String?> {
         val account = api("/account/status", token)
         val uid = account.getJSONObject("result").getJSONObject("account").getLong("uid")
-        val likes = api("/users/$uid/likes/tracks", token)
+        val likes = api("/users/$uid/likes/tracks?page=0", token)
         val entries = likes.getJSONObject("result").getJSONObject("library").getJSONArray("tracks")
         if (entries.length() == 0) return Pair(emptyList(), "Аккаунт подключён, но список «Мне нравится» пуст.")
         val ids = (0 until minOf(entries.length(), 100)).map { entries.getJSONObject(it).getString("id") }
