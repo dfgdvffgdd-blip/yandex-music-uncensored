@@ -55,21 +55,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF8B5CF6))) {
                 val token by oauthToken
-                var status by remember { mutableStateOf(authMessage.value) }
+                val status by authMessage
                 var busy by remember { mutableStateOf(false) }
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
 
                 LaunchedEffect(token) {
-                    status = authMessage.value
+                    authMessage.value = authMessage.value
                     if (token.isNotBlank()) {
                         busy = true
                         val result = withContext(Dispatchers.IO) { loadLiked(token) }
                         busy = false
                         if (result.first != null) {
                             tracks = result.first!!
-                            status = "Загружено треков: ${tracks.size}"
+                            authMessage.value = "Загружено треков: ${tracks.size}"
                         } else {
-                            status = "Вход в Яндекс ID успешен, но доступ к API Музыки не подтверждён. ${result.second ?: ""} OAuth Яндекс ID сам по себе не гарантирует доступ к лайкам."
+                            authMessage.value = "Вход в Яндекс ID успешен, но доступ к API Музыки не подтверждён. ${result.second ?: ""} OAuth Яндекс ID сам по себе не гарантирует доступ к лайкам."
                         }
                     } else {
                         tracks = emptyList()
@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                         Button(
                             enabled = !busy,
                             onClick = {
-                                status = "Открываю официальную авторизацию Яндекса…"
+                                authMessage.value = "Открываю официальную авторизацию Яндекса…"
                                 yandexLauncher.launch(YandexAuthLoginOptions())
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(
                                 onClick = {
                                     oauthToken.value = ""
-                                    status = "Выход выполнен."
+                                    authMessage.value = "Выход выполнен."
                                     tracks = emptyList()
                                 },
                                 modifier = Modifier.fillMaxWidth()
