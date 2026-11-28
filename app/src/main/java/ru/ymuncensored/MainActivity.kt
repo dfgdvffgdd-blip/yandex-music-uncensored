@@ -2,9 +2,13 @@ package ru.ymuncensored
 
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,6 +54,8 @@ class MainActivity : ComponentActivity() {
                 var tracks by remember { mutableStateOf(listOf<MusicTrack>()) }
                 var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
                 var matching by remember { mutableStateOf(false) }
+                var embeddedQuery by remember { mutableStateOf("") }
+                var embeddedSource by remember { mutableStateOf("YouTube") }
 
                 fun openVerificationPage() {
                     val url = login?.verificationUrl ?: "https://oauth.yandex.ru/device"
@@ -124,6 +130,43 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(16.dp))
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        if (embeddedQuery.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { embeddedSource = "YouTube" }) { Text("YouTube") }
+                                OutlinedButton(onClick = { embeddedSource = "SoundCloud" }) { Text("SoundCloud") }
+                                TextButton(onClick = { embeddedQuery = "" }) { Text("Закрыть") }
+                            }
+                            Text("Поиск: $embeddedQuery · $embeddedSource", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            key(embeddedSource, embeddedQuery) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxWidth().height(440.dp),
+                                    factory = { context ->
+                                        WebView(context).apply {
+                                            settings.javaScriptEnabled = true
+                                            settings.domStorageEnabled = true
+                                            settings.mediaPlaybackRequiresUserGesture = true
+                                            webChromeClient = WebChromeClient()
+                                            webViewClient = WebViewClient()
+                                            val query = Uri.encode(embeddedQuery)
+                                            val url = if (embeddedSource == "YouTube")
+                                                "https://m.youtube.com/results?search_query=$query"
+                                            else
+                                                "https://m.soundcloud.com/search/sounds?q=$query"
+                                            loadUrl(url)
+                                        }
+                                    },
+                                    update = { view ->
+                                        val query = Uri.encode(embeddedQuery)
+                                        val url = if (embeddedSource == "YouTube")
+                                            "https://m.youtube.com/results?search_query=$query"
+                                        else
+                                            "https://m.soundcloud.com/search/sounds?q=$query"
+                                        if (view.url != url) view.loadUrl(url)
+                                    }
+                                )
+                            }
+                        }
                         if (tracks.isNotEmpty()) {
                             Spacer(Modifier.height(14.dp))
                             Button(
@@ -164,6 +207,7 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { embeddedQuery = "${track.title} ${track.artists}"; embeddedSource = "YouTube" }) { Text("Найти и слушать внутри KRYLOV") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
                                     }
@@ -172,6 +216,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                             Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { embeddedQuery = "${item.original.title} ${item.original.artists}"; embeddedSource = "YouTube" }) { Text("Найти оригинал и слушать") }
                                             if (item.replacement == null && item.original.available) {
                                                 Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
                                             } else if (item.replacement != null) {
