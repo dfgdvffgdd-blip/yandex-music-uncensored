@@ -188,7 +188,9 @@ class MainActivity : ComponentActivity() {
             return null
             }
         } catch (e: SocketTimeoutException) {
-            throw IllegalStateException("Тайм-аут при ожидании токена от oauth.yandex.ru/token. Яндекс не ответил на запрос авторизации вовремя.", e)
+            // A temporary timeout while polling must not abort the device authorization flow.
+            // The caller will wait for the next polling interval and try again until the code expires.
+            return null
         }
     }
 
