@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = 18
         versionName = "0.13.2"
-        manifestPlaceholders["YANDEX_CLIENT_ID"] = "23cabbbdc6cd418abb4b39c32c41195d"
+        manifestPlaceholders["YANDEX_CLIENT_ID"] = "5cab0c3669be496e8f923a71e55dec5a"
     }
 
     buildFeatures { compose = true }
