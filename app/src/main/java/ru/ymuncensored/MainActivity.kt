@@ -458,14 +458,18 @@ class MainActivity : ComponentActivity() {
         val ids = (0 until minOf(entries.length(), 100)).map { entries.getJSONObject(it).getString("id") }
         val encoded = URLEncoder.encode(ids.joinToString(","), "UTF-8")
         val full = api("/tracks?track-ids=$encoded&page=0", token).getJSONArray("result")
-        val result = (0 until full.length()).map { i ->
-            val track = full.getJSONObject(i)
+        // The /tracks endpoint is not guaranteed to preserve the order of the IDs
+        // supplied in the request. Rebuild the list using the original likes order.
+        val tracksById = (0 until full.length()).mapNotNull { i ->
+            val track = full.optJSONObject(i) ?: return@mapNotNull null
             val artists = track.optJSONArray("artists")
             val names = if (artists == null) "" else (0 until artists.length())
                 .mapNotNull { artists.optJSONObject(it)?.optString("name") }
                 .joinToString(", ")
-            MusicTrack(track.optString("id"), track.optString("title", "Без названия"), names, track.optBoolean("available", true))
-        }
+            val id = track.optString("id")
+            if (id.isBlank()) null else id to MusicTrack(id, track.optString("title", "Без названия"), names, track.optBoolean("available", true))
+        }.toMap()
+        val result = ids.mapNotNull { id -> tracksById[id] }
         return Pair(result, null)
     }
 }
