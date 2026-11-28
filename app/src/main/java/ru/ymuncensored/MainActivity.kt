@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 var embeddedSource by remember { mutableStateOf("YouTube") }
                 var queueIndex by remember { mutableIntStateOf(0) }
                 var playerVideoId by remember { mutableStateOf("") }
-                var savedVideoIds by remember { mutableStateOf(mapOf<Int, String>()) }
+                var savedSoundCloudUrls by remember { mutableStateOf(mapOf<String, String>()) }
 
                 // Restore the Yandex session after the app process is recreated.
                 LaunchedEffect(Unit) {
@@ -172,29 +172,26 @@ class MainActivity : ComponentActivity() {
                         Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                         if (embeddedQuery.isNotBlank() || playerVideoId.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { embeddedSource = "YouTube" }) { Text("YouTube") }
-                                OutlinedButton(onClick = { embeddedSource = "SoundCloud" }) { Text("SoundCloud") }
-                                TextButton(onClick = { embeddedQuery = "" }) { Text("Закрыть") }
-                            }
+                            Text("SOUNDCLOUD · ВСТРОЕННОЕ ВОСПРОИЗВЕДЕНИЕ", color = Color(0xFFFFCC00), style = MaterialTheme.typography.labelSmall)
                             Text("Очередь: ${queueIndex + 1} / ${tracks.size} · ${tracks.getOrNull(queueIndex)?.title.orEmpty()}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = queueIndex > 0, onClick = {
                                     queueIndex -= 1
-                                    embeddedQuery = "${tracks[queueIndex].title} ${tracks[queueIndex].artists}"
-                                    playerVideoId = savedVideoIds[queueIndex].orEmpty()
-                                    embeddedSource = "YouTube"
+                                    val track = tracks[queueIndex]
+                                    embeddedQuery = "${track.title} ${track.artists}"
+                                    playerVideoId = savedSoundCloudUrls[track.id].orEmpty()
                                 }, modifier = Modifier.weight(1f)) { Text("Предыдущий") }
                                 OutlinedButton(enabled = queueIndex < tracks.lastIndex, onClick = {
                                     queueIndex += 1
-                                    embeddedQuery = "${tracks[queueIndex].title} ${tracks[queueIndex].artists}"
-                                    playerVideoId = savedVideoIds[queueIndex].orEmpty()
-                                    embeddedSource = "YouTube"
+                                    val track = tracks[queueIndex]
+                                    embeddedQuery = "${track.title} ${track.artists}"
+                                    playerVideoId = savedSoundCloudUrls[track.id].orEmpty()
+                                    status = if (playerVideoId.isBlank()) "Выбери найденную версию SoundCloud для следующего трека." else "Загружаю сохранённую версию…"
                                 }, modifier = Modifier.weight(1f)) { Text("Следующий") }
                             }
-                            key(embeddedSource, embeddedQuery, playerVideoId) {
+                            key(embeddedQuery, playerVideoId) {
                                 AndroidView(
-                                    modifier = Modifier.fillMaxWidth().height(440.dp),
+                                    modifier = Modifier.fillMaxWidth().height(360.dp),
                                     factory = { context ->
                                         WebView(context).apply {
                                             settings.javaScriptEnabled = true
@@ -202,79 +199,52 @@ class MainActivity : ComponentActivity() {
                                             settings.mediaPlaybackRequiresUserGesture = false
                                             webChromeClient = WebChromeClient()
                                             addJavascriptInterface(object {
-                                                @JavascriptInterface fun onTrackEnded() {
+                                                @JavascriptInterface fun onSoundCloudEnded() {
                                                     scope.launch {
                                                         if (queueIndex < tracks.lastIndex) {
-                                                            val next = queueIndex + 1
-                                                            queueIndex = next
-                                                            embeddedQuery = "${tracks[next].title} ${tracks[next].artists}"
-                                                            embeddedSource = "YouTube"
-                                                            playerVideoId = savedVideoIds[next].orEmpty()
-                                                            status = if (playerVideoId.isBlank()) "Ищу видео для следующего трека…" else "Играет следующий трек из твоих лайков."
+                                                            queueIndex += 1
+                                                            val nextTrack = tracks[queueIndex]
+                                                            embeddedQuery = "${nextTrack.title} ${nextTrack.artists}"
+                                                            playerVideoId = savedSoundCloudUrls[nextTrack.id].orEmpty()
+                                                            status = if (playerVideoId.isBlank()) "Трек закончился. Выбери версию SoundCloud для следующего лайка." else "Переключаюсь на следующий трек…"
                                                         } else {
                                                             status = "Очередь лайков закончилась."
                                                             playerVideoId = ""
                                                         }
                                                     }
                                                 }
-
-                                                @JavascriptInterface fun onVideoFound(id: String, title: String) {
-                                                    if (id.isBlank()) return
-                                                    scope.launch {
-                                                        if (playerVideoId.isBlank()) {
-                                                            savedVideoIds = savedVideoIds + (queueIndex to id)
-                                                            playerVideoId = id
-                                                            status = "Найдено видео «$title». Запускаю следующий трек."
-                                                        }
-                                                    }
-                                                }
-
-                                                @JavascriptInterface fun onVideoNotFound() {
-                                                    scope.launch {
-                                                        status = "Не удалось автоматически найти видео для этого трека. Можно выбрать его вручную."
-                                                    }
-                                                }
                                             }, "Krylov")
                                             webViewClient = object : WebViewClient() {
-                                                override fun onPageFinished(view: WebView, url: String) {
-                                                    super.onPageFinished(view, url)
-                                                    // Keep YouTube search results visible. Automatic DOM selection
-                                                    // switched to the embedded player immediately and caused a
-                                                    // black screen on some mobile WebView/YouTube versions.
-                                                }
-
                                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                                     val uri = request.url
-                                                    if (embeddedSource == "YouTube" && (uri.host?.contains("youtube.com") == true || uri.host == "youtu.be")) {
-                                                        val id = if (uri.host == "youtu.be") uri.lastPathSegment.orEmpty() else uri.getQueryParameter("v").orEmpty()
-                                                        if (id.isNotBlank()) {
-                                                            savedVideoIds = savedVideoIds + (queueIndex to id)
-                                                            playerVideoId = id
-                                                            status = "Версия сохранена для этого трека. После окончания перейду к следующему лайку."
-                                                            return true
+                                                    val host = uri.host.orEmpty()
+                                                    val path = uri.path.orEmpty()
+                                                    val isSoundCloudTrack = (host == "soundcloud.com" || host == "www.soundcloud.com" || host == "m.soundcloud.com") &&
+                                                        !path.startsWith("/search") && path.trim('/').split('/').size >= 2
+                                                    if (isSoundCloudTrack) {
+                                                        val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
+                                                        playerVideoId = trackUrl
+                                                        tracks.getOrNull(queueIndex)?.let { current ->
+                                                            savedSoundCloudUrls = savedSoundCloudUrls + (current.id to trackUrl)
                                                         }
+                                                        status = "Версия SoundCloud выбрана и сохранена для этого лайка."
+                                                        return true
                                                     }
                                                     return false
                                                 }
                                             }
-                                            val url = if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
-                                                "file:///android_asset/player.html"
+                                            if (playerVideoId.isNotBlank()) {
+                                                loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(playerVideoId), "text/html", "UTF-8", null)
                                             } else {
-                                                val query = Uri.encode(embeddedQuery)
-                                                if (embeddedSource == "YouTube") "https://m.youtube.com/results?search_query=$query"
-                                                else "https://m.soundcloud.com/search/sounds?q=$query"
+                                                loadUrl("https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}")
                                             }
-                                            if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
-                                                loadDataWithBaseURL("https://www.youtube.com", youtubePlayerHtml(playerVideoId), "text/html", "UTF-8", null)
-                                            } else loadUrl(url)
                                         }
                                     },
                                     update = { view ->
-                                        if (embeddedSource == "YouTube" && playerVideoId.isNotBlank()) {
-                                            view.loadDataWithBaseURL("https://www.youtube.com", youtubePlayerHtml(playerVideoId), "text/html", "UTF-8", null)
+                                        if (playerVideoId.isNotBlank()) {
+                                            view.loadDataWithBaseURL("https://w.soundcloud.com", SoundCloudEmbed.html(playerVideoId), "text/html", "UTF-8", null)
                                         } else {
-                                            val query = Uri.encode(embeddedQuery)
-                                            val url = if (embeddedSource == "YouTube") "https://m.youtube.com/results?search_query=$query" else "https://m.soundcloud.com/search/sounds?q=$query"
+                                            val url = "https://m.soundcloud.com/search/sounds?q=${Uri.encode(embeddedQuery)}"
                                             if (view.url != url) view.loadUrl(url)
                                         }
                                     }
@@ -321,7 +291,7 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; embeddedSource = "YouTube"; playerVideoId = savedVideoIds[index].orEmpty() }) { Text("Слушать по порядку") }
+                                            TextButton(onClick = { queueIndex = index; embeddedQuery = "${track.title} ${track.artists}"; playerVideoId = savedSoundCloudUrls[track.id].orEmpty() }) { Text("Найти в SoundCloud") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
                                     }
@@ -330,7 +300,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                             Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { embeddedQuery = "${item.original.title} ${item.original.artists}"; embeddedSource = "YouTube" }) { Text("Найти оригинал и слушать") }
+                                            TextButton(onClick = { queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); embeddedQuery = "${item.original.title} ${item.original.artists}"; playerVideoId = savedSoundCloudUrls[item.original.id].orEmpty() }) { Text("Найти версию в SoundCloud") }
                                             if (item.replacement == null && item.original.available) {
                                                 Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
                                             } else if (item.replacement != null) {
@@ -357,18 +327,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun youtubePlayerHtml(videoId: String): String = """
-        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body,#player{margin:0;width:100%;height:100%;background:#000}</style></head>
-        <body><div id="player"></div><script>
-        var tag=document.createElement('script');tag.src="https://www.youtube.com/iframe_api";
-        document.head.appendChild(tag);var player;
-        function onYouTubeIframeAPIReady(){player=new YT.Player('player',{width:'100%',height:'100%',
-          videoId:'$videoId',playerVars:{playsinline:1,rel:0,autoplay:1},
-          events:{'onStateChange':function(e){if(e.data===0){Krylov.onTrackEnded();}}}});}
-        </script></body></html>
-    """.trimIndent()
 
     private fun requestDeviceCode(): DeviceLogin {
         val body = FormBody.Builder()
