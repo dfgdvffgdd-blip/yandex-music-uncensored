@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                             matches = found
                                             val count = found.count { it.replacement != null }
-                                            status = "Проверка завершена. Найдено замен: $count из ${found.count { !it.original.available }} недоступных треков."
+                                            status = "Проверка завершена. Найдено похожих версий: $count из ${found.size} проверенных треков."
                                         } catch (e: Exception) {
                                             status = e.message ?: "Не удалось выполнить поиск замен."
                                         } finally {
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text(if (matching) "Ищу совпадения…" else "Найти замены заблокированным трекам") }
+                            ) { Text(if (matching) "Ищу совпадения…" else "Проверить версии треков") }
                             Spacer(Modifier.height(8.dp))
                             Text(if (matches.isEmpty()) "Твои лайки (${tracks.size})" else "Результаты проверки", color = Color.White, style = MaterialTheme.typography.titleMedium)
                             LazyColumn(Modifier.weight(1f)) {
@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                             Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                            if (item.original.available) {
+                                            if (item.replacement == null && item.original.available) {
                                                 Text("Оригинал доступен", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
                                             } else if (item.replacement != null) {
                                                 Text("Возможная замена: ${item.replacement.title}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
                                                     startActivity(intent)
                                                 }) { Text("Открыть замену в Яндекс Музыке") }
                                             } else {
-                                                Text("Точное совпадение не найдено", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
+                                                Text("Похожая доступная версия не найдена", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun findReplacement(original: MusicTrack, token: String): MusicTrack? {
-        if (original.available) return null
+        // Search all liked tracks; API availability does not identify lyric restrictions.
         val query = URLEncoder.encode("${original.title} ${original.artists}", "UTF-8")
         val response = api("/search?text=$query&type=track", token)
         val results = response.optJSONObject("result")
@@ -273,7 +273,7 @@ class MainActivity : ComponentActivity() {
             ?.optJSONArray("results") ?: return null
         var best: MusicTrack? = null
         var bestScore = 0.0
-        for (i in 0 until minOf(results.length(), 20)) {
+        for (i in 0 until minOf(results.length(), 50)) {
             val item = results.optJSONObject(i) ?: continue
             val candidateArtists = item.optJSONArray("artists")
             val artistNames = if (candidateArtists == null) "" else (0 until candidateArtists.length())
@@ -287,9 +287,13 @@ class MainActivity : ComponentActivity() {
             )
             if (!candidate.available || candidate.id.isBlank() || candidate.id == original.id) continue
             val titleScore = similarity(normalize(original.title), normalize(candidate.title))
-            val artistScore = similarity(normalize(original.artists), normalize(candidate.artists))
+            val originalArtistNames = original.artists.split(",").map { normalize(it) }.filter { it.isNotBlank() }
+            val candidateArtistNames = candidate.artists.split(",").map { normalize(it) }.filter { it.isNotBlank() }
+            val artistScore = originalArtistNames.maxOfOrNull { wanted ->
+                candidateArtistNames.maxOfOrNull { actual -> similarity(wanted, actual) } ?: 0.0
+            } ?: 0.0
             val score = titleScore * 0.75 + artistScore * 0.25
-            if (titleScore >= 0.82 && artistScore >= 0.55 && score > bestScore) {
+            if (titleScore >= 0.82 && artistScore >= 0.78 && score > bestScore) {
                 best = candidate
                 bestScore = score
             }
