@@ -218,6 +218,23 @@ class MainActivity : ComponentActivity() {
                                                 @JavascriptInterface fun onSoundCloudError(message: String) {
                                                     scope.launch { status = "SoundCloud не смог загрузить трек: $message" }
                                                 }
+                                                @JavascriptInterface fun onSoundCloudSelected(url: String) {
+                                                    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+                                                    val host = uri.host.orEmpty()
+                                                    val parts = uri.path.orEmpty().trim('/').split('/')
+                                                    if (host !in setOf("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com") || parts.size != 2) return
+                                                    val trackUrl = uri.buildUpon().clearQuery().fragment(null).build().toString()
+                                                    scope.launch {
+                                                        selectedSoundCloudUrl = trackUrl
+                                                        tracks.getOrNull(queueIndex)?.let { current ->
+                                                            val updated = savedSoundCloudUrls + (current.id to trackUrl)
+                                                            savedSoundCloudUrls = updated
+                                                            getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).edit()
+                                                                .putString("selected_tracks", JSONObject(updated).toString()).apply()
+                                                        }
+                                                        status = "Версия SoundCloud выбрана и сохранена. Запускаю воспроизведение…"
+                                                    }
+                                                }
                                                 @JavascriptInterface fun onSoundCloudEnded() {
                                                     scope.launch {
                                                         if (queueIndex < tracks.lastIndex) {
@@ -234,6 +251,31 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }, "Krylov")
                                             webViewClient = object : WebViewClient() {
+                                                override fun onPageFinished(view: WebView, url: String) {
+                                                    super.onPageFinished(view, url)
+                                                    if (selectedSoundCloudUrl.isBlank()) {
+                                                        view.evaluateJavascript("""
+                                                            (function() {
+                                                              if (window.__krylovSoundCloudHook) return;
+                                                              window.__krylovSoundCloudHook = true;
+                                                              document.addEventListener('click', function(event) {
+                                                                var anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+                                                                if (!anchor) return;
+                                                                try {
+                                                                  var target = new URL(anchor.href, location.href);
+                                                                  var parts = target.pathname.split('/').filter(Boolean);
+                                                                  if ((target.hostname === 'soundcloud.com' || target.hostname === 'www.soundcloud.com' || target.hostname === 'm.soundcloud.com') &&
+                                                                      parts.length === 2 && parts[0] !== 'search' && window.Krylov) {
+                                                                    event.preventDefault();
+                                                                    event.stopPropagation();
+                                                                    window.Krylov.onSoundCloudSelected(target.origin + target.pathname);
+                                                                  }
+                                                                } catch (e) {}
+                                                              }, true);
+                                                            })();
+                                                        """.trimIndent(), null)
+                                                    }
+                                                }
                                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                                     val uri = request.url
                                                     val host = uri.host.orEmpty()
