@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     queueIndex = 0
                                     val firstTrack = tracks.first()
-                                    embeddedQuery = "\${firstTrack.title} \${firstTrack.artists}"
+                                    embeddedQuery = firstTrack.title + " " + firstTrack.artists
                                     selectedSoundCloudUrl = savedSoundCloudUrls[firstTrack.id].orEmpty()
                                     status = if (selectedSoundCloudUrl.isBlank()) "Ищу первую песню в SoundCloud. Выбери подходящую версию в результатах." else "Загружаю сохранённую первую песню…"
                                 },
