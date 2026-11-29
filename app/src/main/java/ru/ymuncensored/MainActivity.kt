@@ -207,9 +207,6 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
-                                            if (savedSoundCloudUrls.containsKey(track.id)) {
-                                                Text("Версия SoundCloud сохранена", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodySmall)
-                                            }
                                             TextButton(onClick = { queueIndex = index; nativePlayerOpen = true }) { Text("Слушать") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
