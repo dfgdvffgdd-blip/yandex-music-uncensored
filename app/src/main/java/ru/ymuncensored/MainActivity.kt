@@ -43,8 +43,8 @@ import com.yandex.authsdk.YandexAuthOptions
 import com.yandex.authsdk.YandexAuthResult
 import com.yandex.authsdk.YandexAuthSdk
 
-data class MusicTrack(val id: String, val title: String, val artists: String, val available: Boolean = true)
-data class TrackMatch(val original: MusicTrack, val replacement: MusicTrack?)
+data class MusicTrack(val id: String, val title: String, val artists: String, val available: Boolean = true, val durationMs: Long = 0L)
+data class TrackMatch(val original: MusicTrack, val replacement: MusicTrack?, val catalogTitle: String? = null, val catalogArtists: String? = null, val catalogDurationMs: Long = 0L)
 
 class MainActivity : ComponentActivity() {
     private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 var nativePlayerOpen by remember { mutableStateOf(false) }
                 var soundCloudOpen by remember { mutableStateOf(false) }
                 var queueIndex by remember { mutableIntStateOf(0) }
+                var playerQueueTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
 
                 val yandexAuthSdk = remember { YandexAuthSdk.create(YandexAuthOptions(this@MainActivity)) }
                 val authLauncher = rememberLauncherForActivityResult(contract = yandexAuthSdk.contract) { result ->
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
                             val newToken = result.token.value
                             tracks = emptyList()
                             matches = emptyList()
+                            playerQueueTracks = null
                             nativePlayerOpen = false
                             soundCloudOpen = false
                             queueIndex = 0
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
                                 secureAuthPreferences().edit().remove("access_token").apply()
                                 tracks = emptyList()
                                 matches = emptyList()
+                                playerQueueTracks = null
                                 nativePlayerOpen = false
                                 soundCloudOpen = false
                                 queueIndex = 0
@@ -159,6 +162,7 @@ class MainActivity : ComponentActivity() {
                                 enabled = !busy && !matching,
                                 onClick = {
                                     queueIndex = 0
+                                    playerQueueTracks = tracks
                                     nativePlayerOpen = true
                                     status = "Запускаю нативный плеер…"
                                 },
@@ -189,10 +193,10 @@ class MainActivity : ComponentActivity() {
                         if (nativePlayerOpen && tracks.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp))
                             NativePlayerPanel(
-                                tracks = tracks,
+                                tracks = playerQueueTracks ?: tracks,
                                 token = token,
                                 initialIndex = queueIndex,
-                                onClose = { nativePlayerOpen = false },
+                                onClose = { nativePlayerOpen = false; playerQueueTracks = null },
                                 onStatus = { status = it }
                             )
                         }
@@ -205,28 +209,30 @@ class MainActivity : ComponentActivity() {
                                         matching = true
                                         matches = emptyList()
                                         try {
+                                            val catalog = CommunityVersionCatalog(this@MainActivity, http)
                                             val found = coroutineScope {
-                                                // Check ten tracks concurrently instead of waiting for each
-                                                // network search to finish before starting the next one.
+                                                // Check up to ten liked tracks concurrently. Community data is metadata only.
                                                 val parallelism = 10
                                                 val semaphore = Semaphore(parallelism)
                                                 val completed = AtomicInteger(0)
                                                 tracks.map { track ->
                                                     async(Dispatchers.IO) {
                                                         semaphore.withPermit {
-                                                            val result = findReplacement(track, token)
+                                                            val communityInfo = catalog.find(track.id)
+                                                            val result = findReplacement(track, token, communityInfo)
                                                             val count = completed.incrementAndGet()
                                                             withContext(Dispatchers.Main) {
                                                                 status = "Проверено $count из ${tracks.size} треков (до $parallelism одновременно)…"
                                                             }
-                                                            TrackMatch(track, result)
+                                                            TrackMatch(track, result, communityInfo?.title, communityInfo?.artists, communityInfo?.durationMs ?: 0L)
                                                         }
                                                     }
                                                 }.awaitAll()
                                             }
                                             matches = found
                                             val count = found.count { it.replacement != null }
-                                            status = "Поиск завершён. Найдено похожих версий: $count из ${found.size}. Цензура аудио автоматически не определяется."
+                                            val indexed = found.count { !it.catalogTitle.isNullOrBlank() }
+                                            status = "Проверка завершена. В базе сообщества есть метаданные для $indexed из ${found.size} треков; точные доступные совпадения в каталоге Яндекса: $count. Отсутствие цензуры не гарантируется."
                                         } catch (e: Exception) {
                                             status = e.message ?: "Не удалось выполнить поиск замен."
                                         } finally {
@@ -245,7 +251,7 @@ class MainActivity : ComponentActivity() {
                                             Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(track.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             Text(if (track.available) "Доступен" else "Недоступен — нужна замена", color = if (track.available) Color(0xFF81C784) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { queueIndex = index; nativePlayerOpen = true }) { Text("Слушать") }
+                                            TextButton(onClick = { playerQueueTracks = tracks; queueIndex = index; nativePlayerOpen = true }) { Text("Слушать") }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
                                     }
@@ -254,18 +260,25 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                                             Text(item.original.title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                                             Text(item.original.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                            TextButton(onClick = { queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); nativePlayerOpen = true }) { Text("Слушать") }
-                                            if (item.replacement == null && item.original.available) {
-                                                Text("Трек доступен в Яндекс Музыке. Наличие цензуры API не сообщает.", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
-                                            } else if (item.replacement != null) {
-                                                Text("Похожая версия (не проверена на цензуру): ${item.replacement.title}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
-                                                Text(item.replacement.artists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { playerQueueTracks = tracks; queueIndex = tracks.indexOfFirst { it.id == item.original.id }.coerceAtLeast(0); nativePlayerOpen = true }) { Text("Слушать исходную") }
+                                            if (!item.catalogTitle.isNullOrBlank()) {
+                                                Text("Версия из базы сообщества: ${item.catalogTitle}", color = Color(0xFFFFCC00), style = MaterialTheme.typography.bodyMedium)
+                                                if (!item.catalogArtists.isNullOrBlank()) Text(item.catalogArtists, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (item.replacement != null) {
+                                                Text("Совпадение найдено в официальном каталоге Яндекса. Проверь версию перед прослушиванием:", color = Color(0xFF81C784), style = MaterialTheme.typography.bodySmall)
+                                                Text("${item.replacement.title} — ${item.replacement.artists}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                                                 TextButton(onClick = {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.yandex.ru/track/${item.replacement.id}"))
-                                                    startActivity(intent)
-                                                }) { Text("Открыть замену в Яндекс Музыке") }
+                                                    playerQueueTracks = listOf(item.replacement)
+                                                    queueIndex = 0
+                                                    nativePlayerOpen = true
+                                                }) { Text("Слушать найденную версию в KRYLOV") }
+                                            } else if (!item.catalogTitle.isNullOrBlank()) {
+                                                Text("В базе есть метаданные, но точная доступная версия в каталоге Яндекса не найдена. Исходный трек не подменён.", color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                                            } else if (item.original.available) {
+                                                Text("В базе сообщества совпадение не найдено. Оригинал доступен; наличие цензуры API не сообщает.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                             } else {
-                                                Text("Похожее совпадение в Яндекс Музыке не найдено", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
+                                                Text("Совпадение не найдено. Этот трек пока не заменён.", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
                                         HorizontalDivider(color = Color.DarkGray)
@@ -354,9 +367,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun findReplacement(original: MusicTrack, token: String): MusicTrack? {
-        // Search all liked tracks; API availability does not identify lyric restrictions.
-        val query = URLEncoder.encode("${original.title} ${original.artists}", "UTF-8")
+    private fun findReplacement(original: MusicTrack, token: String, communityInfo: CommunityTrackInfo?): MusicTrack? {
+        // Community data is used as metadata only. Playback must resolve through Yandex's official catalog.
+        val targetTitle = communityInfo?.title?.takeIf { it.isNotBlank() } ?: original.title
+        val targetArtists = communityInfo?.artists?.takeIf { it.isNotBlank() } ?: original.artists
+        val targetDurationMs = communityInfo?.durationMs?.takeIf { it > 0L } ?: original.durationMs
+        val query = URLEncoder.encode("$targetTitle $targetArtists", "UTF-8")
         val response = api("/search?text=$query&type=track&page=0", token)
         val results = response.optJSONObject("result")
             ?.optJSONObject("tracks")
@@ -373,16 +389,23 @@ class MainActivity : ComponentActivity() {
                 item.optString("id"),
                 item.optString("title", ""),
                 artistNames,
-                item.optBoolean("available", false)
+                item.optBoolean("available", false),
+                item.optLong("durationMs", 0L)
             )
             if (!candidate.available || candidate.id.isBlank() || candidate.id == original.id) continue
-            val titleScore = similarity(normalize(original.title), normalize(candidate.title))
-            val originalArtistNames = original.artists.split(",").map { normalize(it) }.filter { it.isNotBlank() }
+            val titleScore = similarity(normalize(targetTitle), normalize(candidate.title))
+            val originalArtistNames = targetArtists.split(",").map { normalize(it) }.filter { it.isNotBlank() }
             val candidateArtistNames = candidate.artists.split(",").map { normalize(it) }.filter { it.isNotBlank() }
             val artistScore = originalArtistNames.maxOfOrNull { wanted ->
                 candidateArtistNames.maxOfOrNull { actual -> similarity(wanted, actual) } ?: 0.0
             } ?: 0.0
-            val score = titleScore * 0.75 + artistScore * 0.25
+            val durationScore = if (targetDurationMs > 0L && candidate.durationMs > 0L) {
+                val difference = kotlin.math.abs(targetDurationMs - candidate.durationMs)
+                val tolerance = maxOf(10_000L, (targetDurationMs * 0.08).toLong())
+                if (difference > tolerance) continue
+                1.0 - difference.toDouble() / tolerance.toDouble()
+            } else 0.0
+            val score = titleScore * 0.65 + artistScore * 0.25 + durationScore * 0.10
             if (titleScore >= 0.82 && artistScore >= 0.78 && score > bestScore) {
                 best = candidate
                 bestScore = score
@@ -454,7 +477,7 @@ class MainActivity : ComponentActivity() {
                     .joinToString(", ")
                 val id = track.optString("id")
                 if (id.isNotBlank()) {
-                    tracksById[id] = MusicTrack(id, track.optString("title", "Без названия"), names, track.optBoolean("available", true))
+                    tracksById[id] = MusicTrack(id, track.optString("title", "Без названия"), names, track.optBoolean("available", true), track.optLong("durationMs", 0L))
                 }
             }
         }
