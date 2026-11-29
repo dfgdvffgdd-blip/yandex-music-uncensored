@@ -477,6 +477,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Yandex Login ID exposes the numeric account ID independently of Music API settings.
+    private fun loadYandexAccountUid(token: String): Long {
+        val request = Request.Builder()
+            .url("https://login.yandex.ru/info?format=json")
+            .header("Authorization", "OAuth $token")
+            .header("Accept", "application/json")
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Не удалось получить ID аккаунта через Яндекс ID: HTTP ${response.code}: ${body.take(200)}")
+            }
+            return JSONObject(body).optString("id").toLongOrNull() ?: 0L
+        }
+    }
+
     private fun findReplacement(original: MusicTrack, token: String): MusicTrack? {
         // Search all liked tracks; API availability does not identify lyric restrictions.
         val query = URLEncoder.encode("${original.title} ${original.artists}", "UTF-8")
@@ -534,20 +550,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadLiked(token: String): Pair<List<MusicTrack>, String?> {
-        // Some Yandex account responses omit result.account.uid for OAuth sessions.
-        // Try the account settings endpoint as a compatible fallback.
+        // Music API may omit the UID from account/status. Resolve the same account's
+        // numeric ID through the official Yandex ID user-info endpoint instead.
         val account = api("/account/status", token)
         val statusResult = account.optJSONObject("result")
         val statusAccount = statusResult?.optJSONObject("account")
         var uid = statusAccount?.optLong("uid", 0L) ?: 0L
         if (uid <= 0L) {
-            val settings = api("/account/settings", token)
-            uid = settings.optJSONObject("result")?.optLong("uid", 0L) ?: 0L
+            uid = loadYandexAccountUid(token)
         }
         if (uid <= 0L) {
             throw IllegalStateException(
-                "Яндекс подтвердил вход, но не вернул UID аккаунта ни в /account/status, ни в /account/settings. " +
-                "Возможно, этому OAuth-приложению пока не выданы права API Яндекс Музыки."
+                "Не удалось определить числовой ID аккаунта: его нет в /account/status и Яндекс ID не вернул поле id."
             )
         }
         // Read every liked-tracks page, stopping safely if the API repeats a page.
