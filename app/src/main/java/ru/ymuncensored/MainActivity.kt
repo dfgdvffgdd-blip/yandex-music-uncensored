@@ -72,8 +72,7 @@ class MainActivity : ComponentActivity() {
                             val newToken = result.token.value
                             tracks = emptyList()
                             matches = emptyList()
-                            embeddedQuery = ""
-                            selectedSoundCloudUrl = ""
+                            nativePlayerOpen = false
                             queueIndex = 0
                             token = newToken
                             secureAuthPreferences().edit().putString("access_token", newToken).apply()
@@ -145,8 +144,7 @@ class MainActivity : ComponentActivity() {
                                 secureAuthPreferences().edit().remove("access_token").apply()
                                 tracks = emptyList()
                                 matches = emptyList()
-                                embeddedQuery = ""
-                                selectedSoundCloudUrl = ""
+                                nativePlayerOpen = false
                                 queueIndex = 0
                                 status = "Отключено."
                             }, modifier = Modifier.fillMaxWidth()) { Text("Отключить аккаунт") }
@@ -160,10 +158,8 @@ class MainActivity : ComponentActivity() {
                                 enabled = !busy && !matching,
                                 onClick = {
                                     queueIndex = 0
-                                    val firstTrack = tracks.first()
-                                    embeddedQuery = firstTrack.title + " " + firstTrack.artists
-                                    selectedSoundCloudUrl = savedSoundCloudUrls[firstTrack.id].orEmpty()
-                                    status = if (selectedSoundCloudUrl.isBlank()) "Ищу первую песню в SoundCloud. Выбери подходящую версию в результатах." else "Загружаю сохранённую первую песню…"
+                                    nativePlayerOpen = true
+                                    status = "Запускаю нативный плеер…"
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Слушать лайки по порядку") }
