@@ -49,8 +49,8 @@ class CommunityVersionCatalog(
             }
         }
 
-        if (raw.isNullOrBlank()) return null
-        return runCatching { parseIndex(raw).firstOrNull { it.id == trackId } }.getOrNull()
+        val indexJson = raw?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { parseIndex(indexJson).firstOrNull { it.id == trackId } }.getOrNull()
     }
 
     private fun downloadIndex(): String {
