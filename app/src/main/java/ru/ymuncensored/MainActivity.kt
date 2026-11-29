@@ -23,9 +23,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -176,15 +181,24 @@ class MainActivity : ComponentActivity() {
                                         matching = true
                                         matches = emptyList()
                                         try {
-                                            val found = withContext(Dispatchers.IO) {
-                                                tracks.mapIndexed { index, track ->
-                                                    val result = findReplacement(track, token)
-                                                    withContext(Dispatchers.Main) {
-                                                        status = "Проверено ${index + 1} из ${tracks.size} треков…"
+                                            val found = coroutineScope {
+                                                // Check ten tracks concurrently instead of waiting for each
+                                                // network search to finish before starting the next one.
+                                                val parallelism = 10
+                                                val semaphore = Semaphore(parallelism)
+                                                val completed = AtomicInteger(0)
+                                                tracks.map { track ->
+                                                    async(Dispatchers.IO) {
+                                                        semaphore.withPermit {
+                                                            val result = findReplacement(track, token)
+                                                            val count = completed.incrementAndGet()
+                                                            withContext(Dispatchers.Main) {
+                                                                status = "Проверено $count из ${tracks.size} треков (до $parallelism одновременно)…"
+                                                            }
+                                                            TrackMatch(track, result)
+                                                        }
                                                     }
-                                                    delay(250)
-                                                    TrackMatch(track, result)
-                                                }
+                                                }.awaitAll()
                                             }
                                             matches = found
                                             val count = found.count { it.replacement != null }
