@@ -224,7 +224,18 @@ class MainActivity : ComponentActivity() {
                                             settings.setSupportMultipleWindows(false)
                                             settings.javaScriptCanOpenWindowsAutomatically = false
                                             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                                            webChromeClient = WebChromeClient()
+                                            setBackgroundColor(android.graphics.Color.rgb(16, 16, 16))
+                                            webChromeClient = object : WebChromeClient() {
+                                                override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                                    if (newProgress == 100) {
+                                                        scope.launch {
+                                                            if (status.startsWith("Ищу первую песню") || status.startsWith("Выбери") || status.startsWith("Загружаю")) {
+                                                                status = "Страница SoundCloud загружена. Если список пуст, проверь подключение к интернету."
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             addJavascriptInterface(object {
                                                 private var finishHandled = false
 
@@ -273,6 +284,25 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }, "Krylov")
                                             webViewClient = object : WebViewClient() {
+                                                override fun onReceivedError(
+                                                    view: WebView,
+                                                    request: WebResourceRequest,
+                                                    error: android.webkit.WebResourceError
+                                                ) {
+                                                    super.onReceivedError(view, request, error)
+                                                    if (request.isForMainFrame) {
+                                                        val reason = error.description?.toString()?.take(120) ?: "ошибка сети"
+                                                        scope.launch { status = "SoundCloud не открылся: $reason. Проверь интернет и нажми «Слушать» ещё раз." }
+                                                        view.setBackgroundColor(android.graphics.Color.rgb(16, 16, 16))
+                                                        view.loadDataWithBaseURL(
+                                                            null,
+                                                            """<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;padding:24px;background:#101010;color:#ddd;font:16px sans-serif"><h3 style="color:#ffcc00">Не удалось загрузить SoundCloud</h3><p>$reason</p><p>Проверь подключение к интернету и попробуй открыть трек ещё раз.</p></body></html>""",
+                                                            "text/html",
+                                                            "UTF-8",
+                                                            null
+                                                        )
+                                                    }
+                                                }
                                                 override fun onPageFinished(view: WebView, url: String) {
                                                     super.onPageFinished(view, url)
                                                     if (selectedSoundCloudUrl.isBlank()) {
