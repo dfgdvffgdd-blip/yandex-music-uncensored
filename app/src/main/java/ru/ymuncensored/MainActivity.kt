@@ -58,13 +58,6 @@ class MainActivity : ComponentActivity() {
                 var nativePlayerOpen by remember { mutableStateOf(false) }
                 var queueIndex by remember { mutableIntStateOf(0) }
 
-                var savedSoundCloudUrls by remember {
-                    mutableStateOf(runCatching {
-                        val json = JSONObject(getSharedPreferences("krylov_soundcloud", MODE_PRIVATE).getString("selected_tracks", "{}").orEmpty())
-                        json.keys().asSequence().associateWith { key -> json.getString(key) }
-                    }.getOrDefault(emptyMap()))
-                }
-
                 val yandexAuthSdk = remember { YandexAuthSdk.create(YandexAuthOptions(this@MainActivity)) }
                 val authLauncher = rememberLauncherForActivityResult(contract = yandexAuthSdk.contract) { result ->
                     when (result) {
