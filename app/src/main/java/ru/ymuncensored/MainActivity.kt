@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 var matches by remember { mutableStateOf(listOf<TrackMatch>()) }
                 var matching by remember { mutableStateOf(false) }
                 var nativePlayerOpen by remember { mutableStateOf(false) }
+                var soundCloudOpen by remember { mutableStateOf(false) }
                 var queueIndex by remember { mutableIntStateOf(0) }
 
                 val yandexAuthSdk = remember { YandexAuthSdk.create(YandexAuthOptions(this@MainActivity)) }
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
                             tracks = emptyList()
                             matches = emptyList()
                             nativePlayerOpen = false
+                            soundCloudOpen = false
                             queueIndex = 0
                             token = newToken
                             secureAuthPreferences().edit().putString("access_token", newToken).apply()
@@ -143,6 +145,7 @@ class MainActivity : ComponentActivity() {
                                 tracks = emptyList()
                                 matches = emptyList()
                                 nativePlayerOpen = false
+                                soundCloudOpen = false
                                 queueIndex = 0
                                 status = "Отключено."
                             }, modifier = Modifier.fillMaxWidth()) { Text("Отключить аккаунт") }
@@ -161,6 +164,27 @@ class MainActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Слушать лайки по порядку") }
+                        }
+                        if (tracks.isNotEmpty() && !soundCloudOpen && !nativePlayerOpen) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                enabled = !busy && !matching,
+                                onClick = {
+                                    soundCloudOpen = true
+                                    nativePlayerOpen = false
+                                    status = "Открываю поиск SoundCloud…"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Искать и слушать в SoundCloud") }
+                        }
+                        if (soundCloudOpen && tracks.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            SoundCloudPlayerPanel(
+                                tracks = tracks,
+                                initialIndex = queueIndex,
+                                onClose = { soundCloudOpen = false },
+                                onStatus = { status = it }
+                            )
                         }
                         if (nativePlayerOpen && tracks.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp))
