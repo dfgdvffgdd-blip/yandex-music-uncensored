@@ -63,6 +63,8 @@ fun NativePlayerPanel(
         }
     }
 
+    LaunchedEffect(Unit) { loadTrack(index) }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
