@@ -37,11 +37,29 @@ class YandexAudioSourceResolver(
         )
         val options = info.optJSONArray("result")
             ?: throw IllegalStateException("Яндекс не вернул варианты аудиопотока.")
-        val candidates = (0 until options.length()).mapNotNull { options.optJSONObject(it) }
-            .filter { it.optString("codec") in setOf("mp3", "aac") && it.optString("downloadInfoUrl").isNotBlank() }
+        val allOptions = (0 until options.length()).mapNotNull { options.optJSONObject(it) }
+        // Yandex can return 30-second preview variants alongside full tracks.
+        // Never silently choose a preview just because it has the highest bitrate.
+        val fullLengthCandidates = allOptions
+            .filter { !it.optBoolean("preview", false) }
+            .filter {
+                it.optString("codec") in setOf("mp3", "aac") &&
+                    it.optString("downloadInfoUrl").isNotBlank()
+            }
             .sortedByDescending { it.optInt("bitrateInKbps") }
-        val selected = candidates.firstOrNull()
-            ?: throw IllegalStateException("Для этого трека нет доступного потока MP3/AAC.")
+
+        val selected = fullLengthCandidates.firstOrNull()
+            ?: run {
+                val previewCount = allOptions.count { it.optBoolean("preview", false) }
+                if (previewCount > 0) {
+                    throw IllegalStateException(
+                        "Яндекс выдал только 30-секундные превью для этого трека. " +
+                            "Полная версия недоступна этому аккаунту или для этого трека. " +
+                            "Проверь подписку Яндекс Плюс и доступность трека."
+                    )
+                }
+                throw IllegalStateException("Яндекс не предоставил полноценный поток MP3/AAC для этого трека.")
+            }
 
         val xmlUrl = selected.getString("downloadInfoUrl")
         val xml = getText(xmlUrl, token)
